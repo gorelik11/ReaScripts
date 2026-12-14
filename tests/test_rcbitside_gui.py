@@ -554,7 +554,7 @@ def test_compensation_checkbox_toggles():
     h = host()
     h.gfx_frame(-1, -1)
     h.automations()
-    x, y = var(h, "gui_cmp_x"), var(h, "gui_cmp_y")
+    x, y = var(h, "gui_cmpcb_x"), var(h, "gui_cmpcb_y")
     assert h.read_var("slider15") == 1
     h.click(x, y)
     assert h.read_var("slider15") == 0 and 15 in h.automations()
@@ -585,3 +585,23 @@ def test_compensation_off_curves_are_uncompensated(size):
     l2, r2, h = _lr_arrays({**base, 13: 40, 14: 2.5, 15: 1}, size)
     assert not np.array_equal(l0, l2)
     assert var(h, "gui_eff_tilt") == 2.5
+
+
+@pytest.mark.parametrize("size", [(900, 716), (900, 700), (600, 400)])
+def test_compensation_frame_separate_from_level(size):
+    h = host(*size)
+    h.gfx_frame(-1, -1)
+    fx, fy, fw, fh = (var(h, "gui_cmp_" + k) for k in "xywh")
+    assert fw > 0 and fh > 0
+    # Panorama Level (the Side amount) lies entirely left of the frame
+    assert var(h, "gui_plev_x1") + 6 < fx
+    # Center and Max tilt inside it
+    for k in ("cen", "mt"):
+        assert fx < var(h, f"gui_{k}_x0") < var(h, f"gui_{k}_x1") < fx + fw
+        assert fy < var(h, f"gui_{k}_y") < fy + fh
+    # the title checkbox sits on the frame's top edge
+    cx, cy = var(h, "gui_cmpcb_x"), var(h, "gui_cmpcb_y")
+    assert fx < cx < fx + fw and abs(cy - fy) <= 8 * min(size[0] / 900, size[1] / 716) + 1
+    # the frame stays above the Shelf panel and inside the window
+    assert fy + fh < var(h, "gui_cb60_y") and fy + fh <= size[1]
+    assert not [m for m in h._msgs if "error" in m.lower()]

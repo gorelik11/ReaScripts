@@ -680,13 +680,13 @@ slider50 ? spl0 = spl1 = (spl0 + spl1) / 2;
 cnt += 1;
 hop_pos += 1; hop_pos >= K ? hop_pos = 0;
 
-@gfx 900 700
+@gfx 900 716
 // ============================== GUI ==============================
 // Threading rule: this section writes ONLY sliders (sliderN = v; slider_automate(sliderN))
 // and its own gui_* variables / GUI memory (60*32768 ..).  It never writes engine state and
 // never calls an engine function that does; the φ(f) preview below is its own copy of
 // pan_snapshot / pan_phi, computed from the slider values into GUI memory.
-// Layout is drawn in a 900x700 base frame, scaled to the window (and to retina pixels).
+// Layout is drawn in a 900x716 base frame, scaled to the window (and to retina pixels).
 
 function gui_tx(v) ( gui_ox + v * gui_s );
 function gui_ty(v) ( gui_oy + v * gui_s );
@@ -995,8 +995,8 @@ function gui_glow(x, y, f, hot) (
 // ======================= frame =======================
 !gfx_ext_retina ? gfx_ext_retina = 1;
 gui_frames += 1;
-gui_s = max(0.3, min(gfx_w / 900, gfx_h / 700));
-gui_ox = floor((gfx_w - 900 * gui_s) / 2); gui_oy = floor((gfx_h - 700 * gui_s) / 2);
+gui_s = max(0.3, min(gfx_w / 900, gfx_h / 716));
+gui_ox = floor((gfx_w - 900 * gui_s) / 2); gui_oy = floor((gfx_h - 716 * gui_s) / 2);
 // fonts scale with the layout (a fixed floor would make text overlap in small windows)
 gfx_setfont(1, "Arial", max(5, 13 * gui_s));
 gfx_setfont(2, "Arial", max(6, 15 * gui_s), 'b');
@@ -1089,9 +1089,9 @@ gui_gpt_x = gui_tx(646 + 58); gui_gpt_y = gui_ty(12 + 13);
 gui_air_x = gui_tx(770 + 56); gui_air_y = gui_ty(12 + 13);
 
 // ---- panels
-gui_panel(16, 50, 240, 502);
-gui_panel(268, 50, 404, 502);
-gui_panel(684, 50, 200, 502);
+gui_panel(16, 50, 240, 518);
+gui_panel(268, 50, 404, 518);
+gui_panel(684, 50, 200, 518);
 
 // ===== 1 Width =====
 gui_head(1, 28, 58, 216, "1   Width");
@@ -1278,7 +1278,7 @@ gui_al_c = gui_al; gui_al = 1;
 gfx_set(0.050, 0.059, 0.072, 1); gui_rect(gui_plx - 30, gui_ply - 8, gui_plw + 38, gui_plh + 30);
 gfx_set(0.15, 0.17, 0.21, 1); gui_frame(gui_plx - 30, gui_ply - 8, gui_plw + 38, gui_plh + 30);
 gui_al = gui_al_c;
-gui_i = 0; loop(9,
+gui_i = 1; loop(8,                                 // grid 20 Hz .. 10 kHz (not 10 Hz: off the plot)
   gui_f = (gui_i % 3 == 0 ? 1 : gui_i % 3 == 1 ? 2 : 5) * 10 ^ (1 + floor(gui_i / 3));
   gui_x = gui_plx + log(gui_f / 20) / log(1000) * gui_plw;
   gui_i % 3 == 0 ? gui_col(0.17, 0.19, 0.23) : gui_col(0.11, 0.13, 0.16);
@@ -1378,44 +1378,55 @@ gui_txt(gui_plx + gui_plw - 60, gui_ply + gui_plh + 3, 60, 12, "Hz", 6);
   gui_col(0.40, 0.45, 0.52); gui_txt(gui_plx + 28, gui_ply + 1, 60, 12, "dB", 4);
 );
 
+// Level: the Side amount of the Panorama, on its own
 sprintf(#gui_v, "%s%.2f bit", gui_sg(slider11), abs(slider11));
-gui_hs(11, 282, 494, 112, "Level", -12, 0, 20, -2.5, 0);
+gui_hs(11, 282, 510, 106, "Level", -12, 0, 20, -2.5, 0);
+gui_trk(282, 510, 106); gui_plev_x0 = gui_wx0; gui_plev_x1 = gui_wx1;
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+gui_txt(282, 544, 106, 12, "Side amount", 4);
 sprintf(#gui_v, "%s%.2f dB", gui_sg(slider11), abs(slider11) * 6.0206);
-gui_txt(282, 528, 112, 12, #gui_v, 6);
-// Compensation (slider15) groups Center + Max tilt: off = both inactive (greyed, values
-// kept and still editable, for A/B)
+gui_txt(282, 544, 106, 12, #gui_v, 6);
+
+// Compensation frame: Center + Max tilt, title checkbox = slider15 (off = both inactive:
+// greyed, values kept and still editable, for A/B); live balance on the frame's top edge
 gui_cmp_on = slider15 > 0.5;
-gui_hot_c = gui_in(410, 526, 118, 14);
+gui_al_cp = gui_al;
+gui_cmp_on ? gui_col(0.24, 0.30, 0.38) : gui_col(0.19, 0.21, 0.25); gui_frame(400, 502, 260, 60);
+gui_cmp_x = gui_tx(400); gui_cmp_y = gui_ty(502); gui_cmp_w = 260 * gui_s; gui_cmp_h = 60 * gui_s;
+gfx_set(0.067, 0.078, 0.094, 1); gui_rect(408, 495, 98, 14);
+gui_hot_c = gui_in(408, 494, 98, 16);
 gui_press && gui_hot_c && !gui_claim ? ( gui_claim = 1; gui_set(15, gui_cmp_on ? 0 : 1); gui_cmp_on = !gui_cmp_on; );
 gui_cmp_on ? (
-  gui_col(0.36, 0.64, 0.90); gui_rect(412, 528, 10, 10);
+  gui_col(0.36, 0.64, 0.90); gui_rect(411, 497, 10, 10);
   gui_col(0.05, 0.07, 0.09);
-  gui_line(414.3, 533, 416.4, 535.4); gui_line(416.4, 535.4, 419.8, 530.3);
-  gui_line(414.3, 533.6, 416.4, 536); gui_line(416.4, 536, 419.8, 530.9);
-) : ( gui_hot_c ? gui_col(0.45, 0.50, 0.58) : gui_col(0.30, 0.34, 0.40); gui_frame(412, 528, 10, 10); );
+  gui_line(413.3, 502, 415.4, 504.4); gui_line(415.4, 504.4, 418.8, 499.3);
+  gui_line(413.3, 502.6, 415.4, 505); gui_line(415.4, 505, 418.8, 499.9);
+) : ( gui_hot_c ? gui_col(0.45, 0.50, 0.58) : gui_col(0.30, 0.34, 0.40); gui_frame(411, 497, 10, 10); );
 gfx_setfont(3); gui_cmp_on ? gui_col(0.86, 0.89, 0.93) : gui_col(0.55, 0.60, 0.67);
-gui_txt(427, 526, 100, 14, "Compensation", 4);
-gui_cmp_x = gui_tx(440); gui_cmp_y = gui_ty(533);
-gui_al_cp = gui_al; !gui_cmp_on ? gui_al *= 0.4;
-// Center: scales the in-phase part of the Panorama Side (the real L/R lean)
-sprintf(#gui_v, "%d %%", slider13);
-gui_hs(13, 412, 494, 112, "Center", 0, 100, 1, 100, 0);
-gui_trk(412, 494, 112); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
-// Max tilt: per bin |L - R| <= X dB (0 = Off); live balance under it
-gui_mt_on = slider14 > 0;
-gui_mt_on ? sprintf(#gui_v, "\xc2\xb1%.1f dB", slider14) : strcpy(#gui_v, "Off");
-gui_hs(14, 542, 494, 112, "Max tilt", 0, 12, 10, 0, 0);
-gui_trk(542, 494, 112); gui_mt_x0 = gui_wx0; gui_mt_x1 = gui_wx1; gui_mt_y = gui_wy;
-gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
-gui_txt(412, 540, 242, 12, gui_cmp_on ? "Center / Max tilt remove the real L/R lean" : "inactive: Center 100 %, Max tilt Off", 4);
-gui_al = gui_al_cp;
+gui_txt(425, 495, 80, 14, "Compensation", 4);
+gui_cmpcb_x = gui_tx(440); gui_cmpcb_y = gui_ty(502);
 gui_bi = mt_ll + mt_rr < 0.000000000001;
 gui_bi ? strcpy(#gui_v, "bal \xe2\x80\x94")
        : abs(m_bal_db) < 0.05 ? strcpy(#gui_v, "bal C 0.0 dB")
        : sprintf(#gui_v, "bal %s %.1f dB", m_bal_db > 0 ? "L" : "R", abs(m_bal_db));
+gfx_measurestr(#gui_v, gui_tw, gui_th); gui_tw = gui_tw / gui_s + 8;
+gfx_set(0.067, 0.078, 0.094, 1); gui_rect(652 - gui_tw, 495, gui_tw, 14);
 !gui_bi && abs(m_bal_db) < 0.05 ? gui_col(0.45, 0.85, 0.60) : gui_col(0.62, 0.76, 0.95);
-gui_txt(542, 528, 112, 12, #gui_v, 6);
+gui_txt(648 - gui_tw, 495, gui_tw, 14, #gui_v, 5);
+!gui_cmp_on ? gui_al *= 0.4;
+// Center: scales the in-phase part of the Panorama Side (the real L/R lean)
+sprintf(#gui_v, "%d %%", slider13);
+gui_hs(13, 410, 512, 112, "Center", 0, 100, 1, 100, 0);
+gui_trk(410, 512, 112); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
+// Max tilt: per bin |L - R| <= X dB (0 = Off)
+gui_mt_on = slider14 > 0;
+gui_mt_on ? sprintf(#gui_v, "\xc2\xb1%.1f dB", slider14) : strcpy(#gui_v, "Off");
+gui_hs(14, 538, 512, 112, "Max tilt", 0, 12, 10, 0, 0);
+gui_trk(538, 512, 112); gui_mt_x0 = gui_wx0; gui_mt_x1 = gui_wx1; gui_mt_y = gui_wy;
+gui_al = gui_al_cp;
+gfx_setfont(3); gui_cmp_on ? gui_col(0.40, 0.45, 0.52) : gui_col(0.55, 0.50, 0.42);
+gui_txt(410, 546, 240, 12, gui_cmp_on ? "pull L and R together: removes the real L/R lean"
+                                      : "inactive: Center 100 %, Max tilt Off", 4);
 gui_al = 1;
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
 gui_txt(282, 88, 380, 12, "drag point: angle   wheel: frequency   shift+wheel: 1\xc2\xb0", 4);
@@ -1582,6 +1593,8 @@ sprintf(#gui_v, "latency %d samples", LAT);
 gui_txt(696, 524, 176, 12, #gui_v, 4);
 
 // ===== 4 Shelf (mono-safe static high shelf) =====
+// drawn 16 units lower than its literal coordinates: shift the origin and the mouse
+gui_oy += 16 * gui_s; gui_my -= 16;
 // readouts and curve from the sliders only (own copy of the shelf maths, never sh_coef)
 gui_panel(16, 560, 868, 128);
 gui_head(60, 28, 566, 216, "4   Shelf");
@@ -1692,7 +1705,7 @@ gui_sr_db = min(96, max(6, 6 * ceil(abs(gui_sh_db) / 6 - 0.0001)));
 gui_al_s = gui_al; gui_al = 1;
 gfx_set(0.050, 0.059, 0.072, 1); gui_rect(652, 568, 222, 112);
 gfx_set(0.15, 0.17, 0.22, 1); gui_frame(652, 568, 222, 112);
-gui_i = 0; loop(9,
+gui_i = 1; loop(8,                                 // grid 20 Hz .. 10 kHz (not 10 Hz: off the plot)
   gui_f = (gui_i % 3 == 0 ? 1 : gui_i % 3 == 1 ? 2 : 5) * 10 ^ (1 + floor(gui_i / 3));
   gui_x = gui_spx + log(gui_f / 20) / log(1000) * gui_spw;
   gui_i % 3 == 0 ? gui_col(0.17, 0.19, 0.23) : gui_col(0.11, 0.13, 0.16);
@@ -1729,5 +1742,6 @@ gui_col(0.45, 0.75, 1.00);
 gui_txt(gui_spx + 4, gui_spy + 1, 60, 12, slider61 == 0 ? "Side" : slider61 == 1 ? "Left" : "Right", 4);
 gui_sh_far_show ? ( gui_col(1.00, 0.70, 0.30); gui_txt(gui_spx + 36, gui_spy + 1, 40, 12, "other", 4); );
 gui_al = 1;
+gui_oy -= 16 * gui_s; gui_my += 16;
 
 gui_lastcap = mouse_cap;
