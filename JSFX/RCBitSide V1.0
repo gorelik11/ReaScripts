@@ -661,6 +661,7 @@ function gui_set(n, v) (
   n == 41 ? ( slider41 = v; slider_automate(slider41); );
   n == 42 ? ( slider42 = v; slider_automate(slider42); );
   n == 43 ? ( slider43 = v; slider_automate(slider43); );
+  n == 50 ? ( slider50 = v; slider_automate(slider50); );
 );
 // value on the slider grid: inv = steps per unit
 function gui_snapv(v, inv) local(q) ( q = floor(v * inv + 0.5); inv >= 1 ? q / inv : q * (1 / inv); );
@@ -924,7 +925,7 @@ gui_i = 0; loop(5,
   gui_d <= 9 * 9 && gui_d <= gui_best ? ( gui_best = gui_d; gui_hot = 200 + gui_i; );
   gui_i += 1;
 );
-gui_drag >= 100 ? gui_hot = gui_drag;
+gui_drag >= 100 && gui_drag < 300 ? gui_hot = gui_drag;
 gui_press && gui_hot >= 100 ? ( gui_claim = 1; gui_drag = gui_hot; );
 gui_wheel != 0 && gui_hot >= 100 ? (
   gui_wused = 1; gui_i = gui_hot % 100;
@@ -995,8 +996,16 @@ gui_al = gui_al_w;
 // ===== 3 Low ITD =====
 gui_head(40, 28, 298, 216, "3   Low ITD");
 gui_cb40_x = gui_tx(36); gui_cb40_y = gui_ty(298 + 12);
-sprintf(#gui_v, "%s%.2f ms", gui_sg(slider41), abs(slider41));
-gui_hs(41, 28, 336, 216, "Shift  \xcf\x84", -0.7, 0.7, 100, 0, 1);
+gui_ipd_on = slider43 == 1;
+gui_ipd_shown = gui_ipd_on ? m_ipd_deg : 0;
+gui_ipd_on ? sprintf(#gui_v, "IPD %s%.0f\xc2\xb0", gui_sg(floor(gui_ipd_shown + 0.5)), abs(floor(gui_ipd_shown + 0.5)))
+           : sprintf(#gui_v, "%s%.2f ms", gui_sg(slider41), abs(slider41));
+gui_hs(41, 28, 336, 216, gui_ipd_on ? "Shift" : "Shift  \xcf\x84", -0.7, 0.7, 100, 0, 1);
+gui_ipd_on ? (
+  gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+  sprintf(#gui_v, "\xcf\x84 %s%.2f ms", gui_sg(slider41), abs(slider41));
+  gui_txt(70, 337, 100, 13, #gui_v, 4);
+);
 sprintf(#gui_v, "%.0f Hz", slider42);
 gui_hs(42, 28, 380, 216, "Crossover", 200, 1500, 0.1, 1000, 0);
 gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 424, 80, 22, "Mode", 4);
@@ -1018,6 +1027,10 @@ slider43 == 0 && slider41 != 0 ? (
 ) : (
   gui_col(0.42, 0.62, 0.50);
   gui_txt(28, 461, 216, 19, slider43 == 1 ? "Phase: mono stays exact" : "\xcf\x84 = 0: no shift", 4);
+  slider43 == 1 && slider41 != 0 ? (
+    gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+    gui_txt(28, 480, 216, 14, "IPD = L/R phase difference of the lows", 4);
+  );
 );
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 gui_txt(28, 512, 216, 14, "\xcf\x84 < 0 moves the lows left, \xcf\x84 > 0 right", 4);
@@ -1089,7 +1102,8 @@ slider41 != 0 ? (
   gfx_triangle(gui_tx(gui_x1 + gui_dir * 8), gui_ty(gui_ay + 0.5), gui_tx(gui_x1), gui_ty(gui_ay - 4.5),
                gui_tx(gui_x1), gui_ty(gui_ay + 5.5));
   gfx_setfont(3);
-  sprintf(#gui_v, "\xcf\x84 %.2f ms", abs(slider41));
+  slider43 == 1 ? sprintf(#gui_v, "IPD %.0f\xc2\xb0", abs(floor(m_ipd_deg + 0.5)))
+                : sprintf(#gui_v, "\xcf\x84 %.2f ms", abs(slider41));
   gui_txt(min(gui_x0, gui_x1) - 4, gui_ay + 6, abs(gui_x1 - gui_x0) + 8, 14, #gui_v, 5);
 );
 gui_al = gui_al_h;
@@ -1198,6 +1212,17 @@ gui_i = 0; loop(5,
   gfx_setfont(1); gfx_set(0.48, 0.53, 0.60, 1);
   sprintf(#gui_v, "P%d", gui_i + 1); gui_txt(718, gui_y, 30, 20, #gui_v, 4);
   gui_h1 = gui_in(750, gui_y, 66, 20); gui_h2 = gui_in(820, gui_y, 52, 20);
+  // drag a value up/down: frequency 1 octave per 48 px (1 Hz grid), angle 1 deg per 2 px
+  gui_press && !gui_claim && (gui_h1 || gui_h2) ? (
+    gui_claim = 1; gui_drag = (gui_h1 ? 300 : 400) + gui_i;
+    gui_ldy0 = gui_my; gui_lv0 = gui_h1 ? gui_pf(gui_i) : gui_pa(gui_i);
+  );
+  gui_down && gui_drag == 300 + gui_i ? (
+    gui_f = min(20000, max(20, floor(gui_lv0 * 2 ^ ((gui_ldy0 - gui_my) / 48) + 0.5)));
+    gui_f != gui_pf(gui_i) ? gui_set(21 + 2 * gui_i, gui_f);
+  );
+  gui_down && gui_drag == 400 + gui_i ? gui_aset(gui_i, gui_lv0 + (gui_ldy0 - gui_my) / 2);
+  gui_drag == 300 + gui_i ? gui_h1 = 1; gui_drag == 400 + gui_i ? gui_h2 = 1;
   gui_h1 ? ( gfx_set(0.14, 0.16, 0.20, 1); gui_rect(750, gui_y, 66, 20); );
   gui_h2 ? ( gfx_set(0.14, 0.16, 0.20, 1); gui_rect(820, gui_y, 52, 20); );
   gui_wheel != 0 && gui_h1 && !gui_wused ? ( gui_wused = 1; gui_fstep(gui_i, sign(gui_wheel)); );
@@ -1210,40 +1235,128 @@ gui_i = 0; loop(5,
   gui_i += 1;
 );
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
-gui_txt(696, 214, 176, 12, "wheel over a value to step it", 4);
+gui_txt(696, 214, 176, 12, "drag or wheel a value to change it", 4);
+gui_pl_fx = gui_tx(783); gui_pl_ax = gui_tx(846); gui_pl_y = gui_ty(94 + 10); gui_pl_dy = 24 * gui_s;
 
 // ===== meters =====
-gfx_setfont(2); gfx_set(0.93, 0.95, 0.98, 1); gui_txt(696, 240, 180, 24, "Meters", 4);
+// readouts only: m_* / mt_* are written by @block / @sample and only read here
+gfx_setfont(2); gfx_set(0.93, 0.95, 0.98, 1); gui_txt(696, 240, 120, 24, "Meters", 4);
 gfx_set(0.16, 0.18, 0.22, 1); gui_rect(696, 268, 176, 1);
-function gui_meter(y, label, t, o, r, g, b) (
-  gfx_setfont(1); gfx_set(0.55, 0.60, 0.67, 1); gui_txt(696, y, 176, 16, label, 4);
-  gfx_set(0.88, 0.90, 0.94, 1); gui_txt(696, y, 176, 16, #gui_v, 6);
-  gfx_set(0.13, 0.15, 0.18, 1); gui_rect(696, y + 20, 176, 6);
-  gfx_set(r, g, b, 1); gui_rect(696 + min(o, t) * 176, y + 20, abs(t - o) * 176, 6);
-  o > 0 ? ( gfx_set(0.36, 0.40, 0.48, 1); gui_rect(696 + o * 176 - 0.5, y + 17, 1, 12); );
+
+// MONO check button: listen to (L+R)/2; lit amber while on
+gui_mono_on = slider50 > 0.5;
+gui_hot_m = gui_in(802, 240, 70, 22);
+gui_press && gui_hot_m && !gui_claim ? ( gui_claim = 1; gui_set(50, gui_mono_on ? 0 : 1); gui_mono_on = !gui_mono_on; );
+gui_mono_on ? (
+  gfx_set(1.00, 0.70, 0.30, 0.10); gui_rect(798, 236, 78, 30);
+  gfx_set(0.36, 0.25, 0.10, 1); gui_rect(802, 240, 70, 22);
+  gfx_set(1.00, 0.72, 0.32, 1); gui_frame(802, 240, 70, 22);
+  gfx_set(1.00, 0.72, 0.32, 1); gui_circ(815, 251, 3, 1);
+  gfx_setfont(1); gfx_set(1.00, 0.90, 0.74, 1);
+) : (
+  gui_hot_m ? gfx_set(0.16, 0.19, 0.24, 1) : gfx_set(0.11, 0.13, 0.16, 1); gui_rect(802, 240, 70, 22);
+  gui_hot_m ? gfx_set(0.36, 0.64, 0.90, 1) : gfx_set(0.24, 0.27, 0.33, 1); gui_frame(802, 240, 70, 22);
+  gfx_set(0.30, 0.34, 0.40, 1); gui_circ(815, 251, 3, 0);
+  gfx_setfont(1); gfx_set(0.70, 0.75, 0.82, 1);
 );
-gui_idle = m_sm_db <= -149;
-gui_idle ? strcpy(#gui_v, "\xe2\x80\x94") : sprintf(#gui_v, "%s%.1f dB", gui_sg(m_sm_db), abs(m_sm_db));
-gui_meter(278, "Side / Mid", gui_idle ? 0 : (min(6, max(-40, m_sm_db)) + 40) / 46, 0, 0.36, 0.64, 0.90);
-gui_idle ? strcpy(#gui_v, "\xe2\x80\x94") : sprintf(#gui_v, "%s%.1f dB", gui_sg(m_stmono_db), abs(m_stmono_db));
-gui_meter(318, "Stereo vs mono", gui_idle ? 0 : min(6, max(0, m_stmono_db)) / 6, 0, 0.45, 0.75, 0.85);
+gui_txt(822, 240, 46, 22, "MONO", 5);
+gui_mono_x = gui_tx(840); gui_mono_y = gui_ty(251);
+
+// glowing marker in colour (r, g, b)
+function gui_mark(x, y, r, g, b) (
+  gfx_set(r, g, b, 0.07); gui_circ(x, y, 13, 1);
+  gfx_set(r, g, b, 0.16); gui_circ(x, y, 9, 1);
+  gfx_set(r, g, b, 0.35); gui_circ(x, y, 6.5, 1);
+  gfx_set(r, g, b, 1); gui_circ(x, y, 4.5, 1);
+  gfx_set(1, 1, 1, 0.85); gui_circ(x, y, 1.6, 1);
+);
+// bar track with ticks: centre cx, half width hw, n ticks each side
+function gui_track(cx, hw, y, n) local(ti, tpx) (
+  gfx_set(0.085, 0.10, 0.12, 1); gui_rect(cx - hw - 3, y - 4, 2 * hw + 6, 8);
+  gfx_set(0.17, 0.19, 0.23, 1); gui_frame(cx - hw - 3, y - 4, 2 * hw + 6, 8);
+  ti = -n; loop(2 * n + 1,
+    tpx = cx + ti * hw / n;
+    ti == 0 ? gfx_set(0.50, 0.55, 0.63, 1) : gfx_set(0.27, 0.30, 0.36, 1);
+    gui_rect(tpx - 0.5, y + 6, 1, ti == 0 ? 6 : 4);
+    ti += 1;
+  );
+);
+
+gui_idle = mt_ll + mt_rr < 0.000000000001;
+gui_bal_cx = 784; gui_bw = 72;                      // +-3 dB = +-72 px
+
+// BALANCE: + = L louder = marker left
+gfx_setfont(3); gfx_set(0.55, 0.60, 0.67, 1); gui_txt(696, 278, 100, 14, "BALANCE", 4);
+gui_bal = gui_idle ? 0 : m_bal_db;
+gui_idle ? strcpy(#gui_v, "\xe2\x80\x94")
+         : abs(gui_bal) < 0.05 ? strcpy(#gui_v, "C  0.0 dB")
+         : sprintf(#gui_v, "%s  %.1f dB", gui_bal > 0 ? "L" : "R", abs(gui_bal));
+gfx_setfont(1); gfx_set(0.90, 0.92, 0.95, 1); gui_txt(696, 276, 176, 16, #gui_v, 6);
+gui_track(gui_bal_cx, gui_bw, 306, 3);
+gui_bal_mx = gui_bal_cx - min(3.25, max(-3.25, gui_bal)) * gui_bw / 3;
+gfx_set(0.36, 0.64, 0.90, 0.45); gui_rect(min(gui_bal_mx, gui_bal_cx), 304, abs(gui_bal_mx - gui_bal_cx), 4);
+gfx_setfont(3); gfx_set(0.40, 0.45, 0.52, 1);
+gui_k = -3; loop(7,
+  sprintf(#gui_v, "%d", abs(gui_k));
+  gui_txt(gui_bal_cx - gui_k * gui_bw / 3 - 10, 318, 20, 12, #gui_v, 5);
+  gui_k += 1;
+);
+gfx_set(0.62, 0.67, 0.74, 1);
+gui_txt(686, 300, 14, 12, "L", 5); gui_txt(868, 300, 14, 12, "R", 5);
+gui_idle ? ( gfx_set(0.30, 0.34, 0.40, 1); gui_circ(gui_bal_mx, 306, 3, 1); )
+         : gui_mark(gui_bal_mx, 306, 0.45, 0.75, 1.00);
+gui_bal_mx = gui_tx(gui_bal_mx); gui_bal_cx = gui_tx(gui_bal_cx);
+
+// CORRELATION: -1 .. +1, amber below 0, red below -0.5
+gfx_setfont(3); gfx_set(0.55, 0.60, 0.67, 1); gui_txt(696, 340, 100, 14, "CORRELATION", 4);
+gui_c = gui_idle ? 0 : min(1, max(-1, m_corr));
+gui_rr = 0.42; gui_g = 0.86; gui_b = 0.58;
+gui_c < 0 ? ( gui_rr = 1.00; gui_g = 0.70; gui_b = 0.30; );
+gui_c <= -0.5 ? ( gui_g = 0.36; );
 gui_idle ? strcpy(#gui_v, "\xe2\x80\x94") : sprintf(#gui_v, "%s%.2f", gui_sg(m_corr), abs(m_corr));
-m_corr < 0 ? ( gui_rr = 1.00; gui_g = 0.62; gui_b = 0.30; ) : ( gui_rr = 0.42; gui_g = 0.82; gui_b = 0.58; );
-gui_meter(358, "Correlation", gui_idle ? 0.5 : (min(1, max(-1, m_corr)) + 1) / 2, 0.5, gui_rr, gui_g, gui_b);
+gfx_setfont(1); gui_idle ? gfx_set(0.90, 0.92, 0.95, 1) : gfx_set(gui_rr, gui_g, gui_b, 1);
+gui_txt(696, 338, 176, 16, #gui_v, 6);
+gfx_set(1.00, 0.36, 0.30, 0.07); gui_rect(784 - 80, 364, 80, 8);
+gui_track(784, 80, 368, 2);
+gui_cor_mx = 784 + gui_c * 80;
+gfx_set(gui_rr, gui_g, gui_b, 0.45); gui_rect(min(gui_cor_mx, 784), 366, abs(gui_cor_mx - 784), 4);
+gfx_setfont(3); gfx_set(0.40, 0.45, 0.52, 1);
+gui_txt(694, 380, 20, 12, "\xe2\x88\x92" "1", 5); gui_txt(774, 380, 20, 12, "0", 5);
+gui_txt(854, 380, 20, 12, "+1", 5);
+gui_idle ? ( gfx_set(0.30, 0.34, 0.40, 1); gui_circ(gui_cor_mx, 368, 3, 1); )
+         : gui_mark(gui_cor_mx, 368, gui_rr, gui_g, gui_b);
+gui_cor_mx = gui_tx(gui_cor_mx);
+
+// small readouts: Side/Mid and stereo vs mono
+gfx_set(0.16, 0.18, 0.22, 1); gui_rect(696, 402, 176, 1);
+function gui_mini(y, label, t, r, g, b) (
+  gfx_setfont(3); gfx_set(0.50, 0.55, 0.62, 1); gui_txt(696, y, 120, 13, label, 4);
+  gfx_set(0.80, 0.83, 0.88, 1); gui_txt(696, y, 176, 13, #gui_v, 6);
+  gfx_set(0.11, 0.13, 0.16, 1); gui_rect(696, y + 15, 176, 3);
+  gfx_set(r, g, b, 0.8); gui_rect(696, y + 15, t * 176, 3);
+);
+gui_idle ? strcpy(#gui_v, "\xe2\x80\x94")
+         : m_sm_db <= -120 ? strcpy(#gui_v, "\xe2\x88\x92\xe2\x88\x9e dB")
+         : sprintf(#gui_v, "%s%.1f dB", gui_sg(m_sm_db), abs(m_sm_db));
+gui_mini(410, "Side / Mid", gui_idle ? 0 : (min(6, max(-40, m_sm_db)) + 40) / 46, 0.36, 0.64, 0.90);
+gui_idle ? strcpy(#gui_v, "\xe2\x80\x94") : sprintf(#gui_v, "%s%.1f dB", gui_sg(m_stmono_db), abs(m_stmono_db));
+gui_mini(436, "Stereo vs mono", gui_idle ? 0 : min(6, max(0, m_stmono_db)) / 6, 0.45, 0.75, 0.85);
+
+// MONO = ORIGINAL lamp
 m_mono_exact == 1 ? (
-  gfx_set(0.40, 0.88, 0.55, 0.12); gui_circ(708, 416, 13, 1);
-  gfx_set(0.40, 0.88, 0.55, 0.30); gui_circ(708, 416, 9, 1);
-  gfx_set(0.45, 0.95, 0.60, 1); gui_circ(708, 416, 5.5, 1);
+  gfx_set(0.40, 0.88, 0.55, 0.12); gui_circ(708, 478, 12, 1);
+  gfx_set(0.40, 0.88, 0.55, 0.30); gui_circ(708, 478, 8, 1);
+  gfx_set(0.45, 0.95, 0.60, 1); gui_circ(708, 478, 5, 1);
   gfx_setfont(1); gfx_set(0.62, 0.92, 0.70, 1);
 ) : (
-  gfx_set(0.25, 0.20, 0.16, 1); gui_circ(708, 416, 5.5, 1);
-  gfx_set(0.55, 0.42, 0.30, 1); gui_circ(708, 416, 5.5, 0);
+  gfx_set(0.25, 0.20, 0.16, 1); gui_circ(708, 478, 5, 1);
+  gfx_set(0.55, 0.42, 0.30, 1); gui_circ(708, 478, 5, 0);
   gfx_setfont(1); gfx_set(0.45, 0.40, 0.36, 1);
 );
-gui_txt(724, 406, 150, 20, "MONO = ORIGINAL", 4);
+gui_txt(722, 468, 150, 20, "MONO = ORIGINAL", 4);
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
-m_mono_exact == 1 ? gui_txt(696, 430, 176, 14, "(L+R)/2 is the input, delayed", 4)
-                  : gui_txt(696, 430, 176, 14, "Low ITD Time alters the mono sum", 4);
+m_mono_exact == 1 ? gui_txt(696, 492, 176, 14, "(L+R)/2 is the input, delayed", 4)
+                  : gui_txt(696, 492, 176, 14, "Low ITD Time alters the mono sum", 4);
 sprintf(#gui_v, "latency %d samples", LAT);
 gui_txt(696, 524, 176, 12, #gui_v, 4);
 

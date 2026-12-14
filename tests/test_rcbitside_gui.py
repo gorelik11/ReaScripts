@@ -54,7 +54,7 @@ def astep(a, b):
     return r if abs(r) <= 180 else r - 360 * math.copysign(1, r)
 
 
-@pytest.mark.parametrize("size", [(900, 560), (600, 400), (1400, 900)])
+@pytest.mark.parametrize("size", [(900, 560), (600, 400), (1400, 900), (420, 300)])
 def test_gfx_draws(size):
     h = host(*size)
     for x, y in ((-1, -1), (size[0] // 2, size[1] // 2), (10, 10)):
@@ -235,3 +235,112 @@ def test_gui_curve_matches_oracle(curve, angles):
     d = np.abs(got - ref)
     d = np.minimum(d, 360 - d)
     assert d.max() < 1e-6
+
+
+# ---- balance / correlation meter, Mono button, Phase IPD readout, full reachability
+
+def _feed(h, n, gl=1.0, gr=1.0, seed=5):
+    rng = np.random.default_rng(seed)
+    for _ in range(n):
+        m = rng.standard_normal(BLOCK) * 0.1
+        h.process(np.vstack([gl * m, gr * m]))
+
+
+def _parts_off(h):
+    for n in (1, 10, 40):
+        h.host_slider(n, 0)
+
+
+def test_mono_button_toggles_slider50():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    x, y = var(h, "gui_mono_x"), var(h, "gui_mono_y")
+    assert h.read_var("slider50") == 0
+    h.click(x, y)
+    assert h.read_var("slider50") == 1
+    assert 50 in h.automations()
+    h.click(x, y)
+    assert h.read_var("slider50") == 0
+    assert 50 in h.automations()
+
+
+def test_balance_marker_centred_for_mono():
+    h = host()
+    _parts_off(h)
+    _feed(h, 30)
+    h.gfx_frame(-1, -1)
+    assert abs(var(h, "m_bal_db")) < 1e-9
+    assert abs(var(h, "gui_bal_mx") - var(h, "gui_bal_cx")) < 0.01
+    assert var(h, "m_corr") > 0.999
+
+
+def test_balance_marker_left_for_l_louder():
+    h = host()
+    _parts_off(h)
+    _feed(h, 30, gl=10 ** (1.5 / 20), gr=1.0)            # L +1.5 dB
+    h.gfx_frame(-1, -1)
+    assert abs(var(h, "m_bal_db") - 1.5) < 0.01
+    cx, mx = var(h, "gui_bal_cx"), var(h, "gui_bal_mx")
+    assert mx < cx - 10
+    # R louder -> right
+    h2 = host()
+    _parts_off(h2)
+    _feed(h2, 30, gl=1.0, gr=10 ** (2 / 20))
+    h2.gfx_frame(-1, -1)
+    assert var(h2, "gui_bal_mx") > var(h2, "gui_bal_cx") + 10
+    # same scale both ways: 2 dB is further from centre than 1.5 dB
+    assert var(h2, "gui_bal_mx") - var(h2, "gui_bal_cx") > cx - mx
+
+
+def test_phase_mode_shows_ipd():
+    h = host()
+    for n, v in ((40, 1), (41, 0.35), (43, 1)):
+        h.host_slider(n, v)
+    _feed(h, 2)
+    h.gfx_frame(-1, -1)
+    ipd = var(h, "m_ipd_deg")
+    exp = 2 * math.degrees(math.atan(min(1, math.tan(math.pi * 500 * 0.35 / 1000))))
+    assert abs(ipd - exp) < 1e-6
+    assert var(h, "gui_ipd_on") == 1
+    assert var(h, "gui_ipd_shown") == ipd
+    h.host_slider(41, -0.35)
+    _feed(h, 1)
+    h.gfx_frame(-1, -1)
+    assert var(h, "gui_ipd_shown") < 0
+    h.host_slider(43, 0)                                 # Time mode: ms, no IPD
+    _feed(h, 1)
+    h.gfx_frame(-1, -1)
+    assert var(h, "gui_ipd_on") == 0
+
+
+def test_points_list_drag():
+    """P1..P5 frequency and angle can be dragged in the Points list (vertical drag)."""
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    x, y, dy = var(h, "gui_pl_fx"), var(h, "gui_pl_y"), var(h, "gui_pl_dy")
+    y1 = y + dy                                          # P2 row
+    h.gfx_frame(x, y1, 0); h.gfx_frame(x, y1, 1)
+    for k in range(1, 8):
+        h.gfx_frame(x, y1 - 6 * k, 1)
+    h.gfx_frame(x, y1 - 42, 0)
+    f = h.read_var("slider23")
+    assert f > 400 and f == round(f) and 23 in h.automations()
+    ax = var(h, "gui_pl_ax")
+    h.gfx_frame(ax, y1, 0); h.gfx_frame(ax, y1, 1)
+    h.gfx_frame(ax, y1 + 20, 1); h.gfx_frame(ax, y1 + 20, 0)
+    a = h.read_var("slider24")
+    assert a < 60 and a == round(a) and 24 in h.automations()
+    assert h.read_var("slider23") == f
+
+
+def test_every_parameter_has_a_gui_writer():
+    """REAPER's slider panel is hidden: every slider must be written somewhere in @gfx."""
+    src = PLUGIN.read_text(encoding="utf-8")
+    gfx = src[src.index("@gfx"):]
+    nums = [int(l.split(":")[0][6:]) for l in src.splitlines() if l.startswith("slider") and ":" in l
+            and l.split(":")[0][6:].isdigit()]
+    assert 50 in nums
+    for n in nums:
+        assert f"slider{n} = v; slider_automate(slider{n})" in gfx, n
