@@ -50,12 +50,12 @@ freembuf(64 * SLOT);
 // causal LR4); all variants are always written while Width is on, so a switch only
 // crossfades two rings that both hold valid history.
 W_RING = 2 * SLOT;                  // + v*SLOT, v = 0..3
-// slots 6.. are used by the FFT engine (Task 3)
+// slots 6..39 are used by the FFT engine below
 
 K = srate <= 48000 ? 2048 : srate <= 96000 ? 4096 : 8192;
 LAT = 2 * K + K / 2;
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
-wp = 0;
+wp = 0; cnt = 0; hp_was = 0; hp_from = 0;
 RAMP = floor(0.005 * srate + 0.5);  // every ramp / crossfade: 5 ms linear
 
 // ---- linear 5 ms ramp of a value: value(i) = from + (to - from) * i / RAMP, i = 1..RAMP,
@@ -102,31 +102,436 @@ w_var = w_var_old = 0; xf_i = RAMP;
 width_targets();
 gw.ramp_jump(gw.target);
 D = D_old = D_new; w_var = w_var_old = w_var_new;
+gp.ramp_jump(0); gi.ramp_jump(0);
+
+// NOTE: EEL2 names are case-insensitive: a local `k` IS the global `K`.
+// ===================== FFT engine (parts 2, 3 and the Linear Side HP) =====================
+// One input block of K samples per hop, FFT size N2 = 2K, kernels of length K centred at K/2.
+// Freqphaser 1.4 architecture: the hop's transforms run as JOBS spread over the NEXT hop
+// (one job every K/16 samples, D1/D2), so the output is one hop later (LAT = 2.5K);
+// kernels are built in STAGES in @block (D3); a convolver whose part is off does no
+// FFT at all and restarts from the input history ring (D4).
+// Families (kernels): 0 pan, 1 ipd, 2 hp-linear, 3 low-pass.  Convolvers: 0 pan (M),
+// 1 ipd (M), 2 hp-linear (M), 3 lp-L (L), 4 lp-R (R).
+N2 = 2 * K;
+XM0 = 6 * SLOT; XM1 = 7 * SLOT; XL0 = 8 * SLOT; XL1 = 9 * SLOT; XR0 = 10 * SLOT; XR1 = 11 * SLOT;
+TMP = 12 * SLOT; TMP2 = 13 * SLOT; BLD = 14 * SLOT; TB = 39 * SLOT;
+KS_BASE = 15 * SLOT;                 // kernel slot (f, i) = KS_BASE + (3f + i) * SLOT
+OUT_BASE = 27 * SLOT;                // convolver output ring c = OUT_BASE + c * SLOT
+TAIL_BASE = 32 * SLOT;               // overlap tail c (K words)
+P = 38 * SLOT;                       // small arrays
+pe_f = P; pe_a = P + 8;              // engine (moving) point values, P1..P5
+sp_f = P + 16; sp_u = P + 24; sp_d = P + 32; sp_x = P + 40;   // sorted / unwrapped / pchip
+z_lo = P + 48; z_hi = P + 56;        // zone edges per border
+act = P + 100; pend = P + 104; haspend = P + 108; fading = P + 112; fadeA = P + 116;
+bsig = P + 120;                      // built signature per family (ipd uses bsig2 too)
+bsig2 = P + 124;
+c_on = P + 130; c_fresh = P + 136; c_vfrom = P + 142;
+JOBS = P + 160;
+I0B = 0;                             // I0(10), set below
+JOBSTEP = K / 16;
+
+function ks(f, i) ( KS_BASE + (3 * f + i) * SLOT );
+function c_fam(c) ( c >= 3 ? 3 : c );
+
+// ---- small maths
+function wrap180(a) ( a > 180 ? a - 360 : a < -180 ? a + 360 : a );
+function astep(from, to) local(r) (
+  r = to - from;
+  abs(r) <= 180 ? r : r - 360 * sign(r);
+);
+function bessel_i0(x) local(s, t, k) (
+  s = t = 1; k = 1;
+  while (t *= (x / (2 * k)) * (x / (2 * k)); s += t; k += 1; t > 0.00000000000000001 * s);
+  s;
+);
+I0B = bessel_i0(10);
+
+// ---- pan curve snapshot: sort the engine points (stable insertion sort), bump equal
+// frequencies by 1 Hz, unwrap angles, zone edges and PCHIP slopes.  Oracle:
+// tools/rcbitside_oracle.py sorted_points / unwrapped_angles / zone_edges / pchip_slopes.
+function edge_case(h0, h1, m0, m1) local(d) (
+  d = ((2 * h0 + h1) * m0 - h0 * m1) / (h0 + h1);
+  // value-form only: EEL2 can drop assignments inside nested ternaries
+  sign(d) != sign(m0) ? 0 : sign(m0) != sign(m1) && abs(d) > 3 * abs(m0) ? 3 * m0 : d;
+);
+function pan_snapshot() local(i, j, tf, ta, W, fb, hk, hk1, ml, mr, w1, w2, ord)
+(
+  ord = P + 64;                                   // ord[i] = point index, sorted
+  i = 0; loop(5, ord[i] = i; i += 1);
+  i = 1; loop(4,
+    j = i;
+    while (j > 0 && pe_f[ord[j - 1]] > pe_f[ord[j]] ? (
+      tf = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = tf; j -= 1; 1; ) : 0);
+    i += 1;
+  );
+  sp_f[0] = pe_f[ord[0]]; sp_u[0] = pe_a[ord[0]];
+  i = 1; loop(4,
+    tf = pe_f[ord[i]];
+    sp_f[i] = tf <= sp_f[i - 1] ? sp_f[i - 1] + 1 : tf;
+    sp_u[i] = sp_u[i - 1] + astep(pe_a[ord[i - 1]], pe_a[ord[i]]);
+    i += 1;
+  );
+  i = 1; loop(4,
+    fb = sp_f[i];
+    W = max(fb * (2 ^ (1 / 12) - 2 ^ (-1 / 12)), 16 * srate / K);
+    z_lo[i] = (-W + sqrt(W * W + 4 * fb * fb)) / 2;
+    z_hi[i] = z_lo[i] + W;
+    i += 1;
+  );
+  i = 0; loop(5, sp_x[i] = log(sp_f[i]); i += 1);
+  i = 1; loop(3,
+    hk1 = sp_x[i] - sp_x[i - 1]; hk = sp_x[i + 1] - sp_x[i];
+    ml = (sp_u[i] - sp_u[i - 1]) / hk1; mr = (sp_u[i + 1] - sp_u[i]) / hk;
+    w1 = 2 * hk + hk1; w2 = hk + 2 * hk1;
+    sp_d[i] = sign(ml) != sign(mr) || ml == 0 || mr == 0 ? 0 : (w1 + w2) / (w1 / ml + w2 / mr);
+    i += 1;
+  );
+  sp_d[0] = edge_case(sp_x[1] - sp_x[0], sp_x[2] - sp_x[1],
+                      (sp_u[1] - sp_u[0]) / (sp_x[1] - sp_x[0]),
+                      (sp_u[2] - sp_u[1]) / (sp_x[2] - sp_x[1]));
+  sp_d[4] = edge_case(sp_x[4] - sp_x[3], sp_x[3] - sp_x[2],
+                      (sp_u[4] - sp_u[3]) / (sp_x[4] - sp_x[3]),
+                      (sp_u[3] - sp_u[2]) / (sp_x[3] - sp_x[2]));
+);
+// phase in degrees at f (Hz), curve 0 zones / 1 smooth
+function pan_phi(f, curve) local(phi, i, v, k, h, t, t2, t3, x, s, inside) (
+  phi = sp_u[0];
+  curve == 0 ? (
+    i = 1; loop(4,
+      v = (f - z_lo[i]) / (z_hi[i] - z_lo[i]);
+      s = f >= z_hi[i] ? 1 : f > z_lo[i] ? (1 - cos($pi * v)) / 2 : 0;
+      phi += (sp_u[i] - sp_u[i - 1]) * s;
+      i += 1;
+    );
+  );
+  inside = f > sp_f[0] && f < sp_f[4];
+  curve == 1 && f >= sp_f[4] ? phi = sp_u[4];
+  curve == 1 && inside ? (
+    x = log(f);
+    k = 0; while (k < 3 && x >= sp_x[k + 1] ? (k += 1; 1) : 0);
+    h = sp_x[k + 1] - sp_x[k]; t = (x - sp_x[k]) / h; t2 = t * t; t3 = t2 * t;
+    phi = (2 * t3 - 3 * t2 + 1) * sp_u[k] + (t3 - 2 * t2 + t) * h * sp_d[k]
+        + (-2 * t3 + 3 * t2) * sp_u[k + 1] + (t3 - t2) * h * sp_d[k + 1];
+  );
+  phi;
+);
+
+// ---- kernel builder (one family at a time, in stages).  Spectral families (pan, ipd):
+// fill H on the K grid (natural order, Hermitian), inverse FFT, periodic Blackman window
+// into the slot's real parts, then FFT 2K.  FIR families (hp, lp): windowed sinc (Kaiser 10),
+// normalise, (hp: delta - lp), FFT 2K.
+BCH = 256;                           // bins per fill stage
+WCH = 1024;                          // samples per window / FIR stage
+b_f = -1;                            // family being built, -1 idle
+function b_total(f) (
+  f <= 1 ? 1 + ceil((K / 2 + 1) / BCH) + 1 + K / WCH + 1 : 1 + 2 * (K / WCH) + 1;
+);
+function b_start(f) local(i, s) (
+  b_f = f; b_st = 0; b_n = b_total(f);
+  s = 0; while (s == act[f] || (fading[f] && s == fadeA[f]) ? (s += 1; 1) : 0);
+  b_slot = s;
+);
+// run one stage; returns 1 when the kernel is complete (then pending)
+function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, nb, nw, st, x, spec)
+(
+  f = b_f; dst = ks(f, b_slot); st = b_st; spec = f <= 1;
+  nb = ceil((K / 2 + 1) / BCH); nw = K / WCH;
+  // spectral families (pan, ipd): flat single-level branches on purpose
+  spec && st == 0 && f == 0 ? ( pan_snapshot(); b_curve = pe_curve; );
+  spec && st == 0 && f == 1 ? ( b_tau = slider41; b_fc = slider42; bsig[1] = b_tau; bsig2[1] = b_fc; );
+  spec && st == 0 ? memset(BLD, 0, 2 * K);
+  spec && st >= 1 && st <= nb ? (
+    i0 = (st - 1) * BCH; i1 = min(i0 + BCH, K / 2 + 1);
+    a = min(1, tan($pi * 500 * abs(b_tau) / 1000));
+    top = b_fc * 2 ^ (1 / 3);
+    kk = i0;
+    loop(i1 - i0,
+      fk = kk * srate / K;
+      sg = kk & 1 ? -1 : 1;
+      f == 0 ? (
+        ph = pan_phi(fk, b_curve) * $pi / 180;
+        BLD[2 * kk] = cos(ph) * sg;
+        BLD[2 * kk + 1] = (kk == 0 || kk == K / 2) ? 0 : sin(ph) * sg;
+      ) : (
+        G = fk <= b_fc ? 1 : fk < top ? (1 + cos($pi * log(fk / b_fc) / log(2) * 3)) / 2 : 0;
+        x = (kk == 0 || kk == K / 2 || b_tau == 0) ? 0 : -sign(b_tau) * a * G * sg;   // H = j x
+        BLD[2 * kk] = 0;
+        BLD[2 * kk + 1] = x;
+      );
+      kk > 0 && kk < K / 2 ? (
+        BLD[2 * (K - kk)] = BLD[2 * kk];
+        BLD[2 * (K - kk) + 1] = -BLD[2 * kk + 1];
+      );
+      kk += 1;
+    );
+  );
+  spec && st == nb + 1 ? ( fft_ipermute(BLD, K); ifft(BLD, K); memset(dst, 0, 2 * N2); );
+  spec && st > nb + 1 && st <= nb + 1 + nw ? (
+    i = (st - nb - 2) * WCH;
+    loop(WCH,
+      w = 0.42 - 0.5 * cos(2 * $pi * i / K) + 0.08 * cos(4 * $pi * i / K);
+      dst[2 * i] = BLD[2 * i] / K * w;
+      i += 1;
+    );
+  );
+  spec && st == nb + 2 + nw ? ( fft(dst, N2); fft_permute(dst, N2); );
+  // FIR families: hp (f 2, fc from slider5) and lp (f 3, fc = slider42)
+  !spec && st == 0 && f == 2 ? (
+    b_fc = slider5 == 1 ? 150 : slider5 == 2 ? 300 : slider5 == 3 ? 500 : 150;
+    bsig[2] = b_fc;
+  );
+  !spec && st == 0 && f == 3 ? ( b_fc = slider42; bsig[3] = b_fc; );
+  !spec && st == 0 ? ( memset(dst, 0, 2 * N2); b_sum = 0; );
+  !spec && st >= 1 && st <= nw ? (
+    c = 2 * b_fc / srate;
+    i = (st - 1) * WCH;
+    loop(WCH,
+      x = c * (i - K / 2);
+      w = bessel_i0(10 * sqrt(max(0, 1 - (2 * i / K - 1) * (2 * i / K - 1)))) / I0B;
+      dst[2 * i] = c * (x == 0 ? 1 : sin($pi * x) / ($pi * x)) * w;
+      b_sum += dst[2 * i];
+      i += 1;
+    );
+  );
+  !spec && st > nw && st <= 2 * nw ? (
+    i = (st - nw - 1) * WCH;
+    loop(WCH,
+      x = dst[2 * i] / b_sum;
+      dst[2 * i] = f == 2 ? (i == K / 2 ? 1 : 0) - x : x;
+      i += 1;
+    );
+  );
+  !spec && st == 2 * nw + 1 ? ( fft(dst, N2); fft_permute(dst, N2); );
+  b_st += 1;
+  b_st >= b_n ? ( pend[f] = b_slot; haspend[f] = 1; b_f = -1; );
+  b_f < 0;
+);
+
+// ---- what each family wants built (compared with what was last snapshotted)
+function fam_dirty(f) local(w) (
+  w = f == 0 ? pan_dirty :
+      f == 1 ? slider41 != bsig[1] || slider42 != bsig2[1] :
+      f == 2 ? (slider5 > 0 ? (slider5 == 1 ? 150 : slider5 == 2 ? 300 : 500) : 150) != bsig[2] :
+      slider42 != bsig[3];
+  w && !haspend[f] && b_f != f;
+);
+function commit_now(f) ( act[f] = pend[f]; haspend[f] = 0; fading[f] = 0; kern_gen += 1; );
+// whole build of everything dirty, committed at once (only before any audio)
+function build_all_now() local(f) (
+  b_f >= 0 ? ( f = b_f; while (b_stage() == 0); commit_now(f); );
+  f = 0; loop(4,
+    fam_dirty(f) ? (
+      f == 0 ? pan_dirty = 0;
+      b_start(f); while (b_stage() == 0); commit_now(f);
+    );
+    f += 1;
+  );
+);
+function pan_targets_to_engine() local(i) (
+  i = 0; loop(5, pe_f[i] = slider(21 + 2 * i); pe_a[i] = slider(22 + 2 * i); i += 1);
+  pe_curve = slider12;
+  pan_dirty = 1;
+  pe_a3 = pe_a[2];
+);
+// one hop of motion: angle <= 20 deg (shortest way), frequency <= 1/6 octave
+function pan_motion() local(i, d, tf, r, moved) (
+  moved = 0;
+  i = 0; loop(5,
+    d = astep(pe_a[i], slider(22 + 2 * i));
+    d != 0 ? (
+      moved = 1;
+      pe_a[i] = abs(d) <= 20 ? slider(22 + 2 * i) : wrap180(pe_a[i] + 20 * sign(d));
+    );
+    tf = slider(21 + 2 * i);
+    tf != pe_f[i] ? (
+      moved = 1;
+      r = log(tf / pe_f[i]) / log(2);
+      pe_f[i] = abs(r) <= 1 / 6 ? tf : pe_f[i] * 2 ^ (sign(r) / 6);
+    );
+    i += 1;
+  );
+  slider12 != pe_curve ? ( pe_curve = slider12; moved = 1; );
+  moved ? pan_dirty = 1;
+  pe_a3 = pe_a[2];
+);
+
+// ---- jobs: input FFTs and convolutions, each run at hop offset j * K/16
+function fft_in(R, dst, b0) local(i) (
+  memset(TMP, 0, 2 * N2);
+  i = 0; loop(K, TMP[2 * i] = R[(b0 + i) & RMASK]; i += 1);
+  fft(TMP, N2); fft_permute(TMP, N2);
+  memcpy(dst, TMP, 2 * N2);
+  n_fft += 1;
+);
+function job_fft_m() local(t) (
+  t = xm_prev; xm_prev = xm_cur; xm_cur = t;
+  xm_hop != hop - 1 ? fft_in(W_RING, xm_prev, hop_b0 - K);
+  fft_in(W_RING, xm_cur, hop_b0);
+  xm_hop = hop;
+);
+function job_fft_lr() local(t) (
+  t = xl_prev; xl_prev = xl_cur; xl_cur = t;
+  t = xr_prev; xr_prev = xr_cur; xr_cur = t;
+  xlr_hop != hop - 1 ? ( fft_in(DRY_L, xl_prev, hop_b0 - K); fft_in(DRY_R, xr_prev, hop_b0 - K); );
+  fft_in(DRY_L, xl_cur, hop_b0); fft_in(DRY_R, xr_cur, hop_b0);
+  xlr_hop = hop;
+);
+function ifft_of(dst, X, H) ( memcpy(dst, X, 2 * N2); convolve_c(dst, H, N2); fft_ipermute(dst, N2); ifft(dst, N2); );
+function job_conv(c) local(f, X, XP, H, O, T, i, tt, ya, yb, sc, fade, b0) (
+  f = c_fam(c);
+  c <= 2 ? ( X = xm_cur; XP = xm_prev; ) : c == 3 ? ( X = xl_cur; XP = xl_prev; ) : ( X = xr_cur; XP = xr_prev; );
+  H = ks(f, act[f]); O = OUT_BASE + c * SLOT; T = TAIL_BASE + c * SLOT;
+  sc = 1 / N2; b0 = hop_b0;
+  fade = fading[f];
+  c_fresh[c] ? (
+    ifft_of(TMP, XP, H);
+    i = 0; loop(K, T[i] = TMP[2 * (K + i)] * sc; i += 1);
+    c_fresh[c] = 0; fade = 0;
+  );
+  ifft_of(TMP, X, H);
+  fade ? (
+    ifft_of(TMP2, X, ks(f, fadeA[f]));
+    ifft_of(TB, XP, H);
+    i = 0; loop(K,
+      tt = (i + 1) / K;
+      ya = TMP2[2 * i] * sc + T[i];
+      yb = TMP[2 * i] * sc + TB[2 * (K + i)] * sc;
+      O[(b0 + i) & RMASK] = ya + (yb - ya) * tt;
+      T[i] = TMP[2 * (K + i)] * sc;
+      i += 1;
+    );
+  ) : (
+    i = 0; loop(K,
+      O[(b0 + i) & RMASK] = TMP[2 * i] * sc + T[i];
+      T[i] = TMP[2 * (K + i)] * sc;
+      i += 1;
+    );
+  );
+);
+function run_job(j) ( j == 10 ? job_fft_m() : j == 11 ? job_fft_lr() : job_conv(j); );
+
+// ---- convolver wants (D4: off = idle)
+function c_want(c) (
+  c == 0 ? slider10 || gp.v != 0 :
+  c == 1 ? (slider40 && slider43 == 1) || gi.v != 0 :
+  c == 2 ? (slider5 > 0 && slider6 == 1) || w_var == 4 || w_var_old == 4 :
+  (slider40 && slider43 == 0) || lt_busy;
+);
+// hop boundary at absolute sample `cnt` (block [cnt-K, cnt) is in the rings)
+function boundary() local(f, c, m, lr) (
+  hop += 1; hop_b0 = cnt - K;
+  f = 0; loop(4,
+    fading[f] = 0;
+    haspend[f] ? ( fadeA[f] = act[f]; act[f] = pend[f]; haspend[f] = 0; fading[f] = 1; kern_gen += 1; );
+    f += 1;
+  );
+  b_f != 0 ? pan_motion();          // after the commit: one motion step per hop
+  job_n = 0; m = lr = 0;
+  c = 0; loop(5,
+    c_want(c) ? (
+      !c_on[c] ? ( c_on[c] = 1; c_fresh[c] = 1; c_vfrom[c] = cnt + K; );
+      m |= c <= 2; lr |= c >= 3;
+    ) : ( c_on[c] = 0; c_vfrom[c] = 1000000000000000000; );
+    c += 1;
+  );
+  m ? ( JOBS[job_n] = 10; job_n += 1; );
+  lr ? ( JOBS[job_n] = 11; job_n += 1; );
+  c = 0; loop(5, c_on[c] ? ( JOBS[job_n] = c; job_n += 1; ); c += 1);
+  job_i = 0;
+);
+
+function lt_quiet_ok() ( 1 );        // Low ITD Time mode (Task 4) adds its own condition
+
+// ---- initial state: everything built and committed before any audio
+xm_cur = XM0; xm_prev = XM1; xl_cur = XL0; xl_prev = XL1; xr_cur = XR0; xr_prev = XR1;
+xm_hop = xlr_hop = -10; hop = 0; cnt = 0; hop_pos = 0; job_n = job_i = 0;
+memset(act, 0, 4); memset(haspend, 0, 4); memset(fading, 0, 4);
+memset(bsig, -1, 4); memset(bsig2, -1, 4); bsig[0] = 0;
+memset(c_on, 0, 5); memset(c_vfrom, 1000000000000000000, 5);
+c = 0; loop(5, memset(OUT_BASE + c * SLOT, 0, SLOT); memset(TAIL_BASE + c * SLOT, 0, K); c += 1);
+kern_gen = 0; n_fft = 0;
+pan_targets_to_engine();
+build_all_now();
 
 @slider
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 width_targets();
+// before any audio the kernels are built whole (valid while stopped); afterwards @block
+// builds them in stages and the engine moves toward the sliders one hop at a time
+cnt == 0 ? ( pan_targets_to_engine(); build_all_now(); );
+
+@block
+// D3: a fixed share of a build per block, proportional to the block length, so a build
+// finishes within half a hop at any block size and rate
+b_left = 0;
+b_f >= 0 ? b_left = max(1, ceil(b_n * samplesblock / (K / 2)));
+b_f < 0 ? (
+  b_pick = -1;
+  fam_dirty(3) ? b_pick = 3; fam_dirty(2) ? b_pick = 2; fam_dirty(1) ? b_pick = 1; fam_dirty(0) ? b_pick = 0;
+  b_pick >= 0 ? (
+    b_pick == 0 ? pan_dirty = 0;
+    b_start(b_pick);
+    b_left = max(1, ceil(b_n * samplesblock / (K / 2)));
+  );
+);
+while (b_left > 0 && b_f >= 0 ? ( b_stage(); b_left -= 1; 1; ) : 0);
 
 @sample
+hop_pos == 0 && cnt > 0 ? boundary();
+job_i < job_n && hop_pos >= job_i * JOBSTEP ? ( run_job(JOBS[job_i]); job_i += 1; );
+
+wp = cnt & RMASK;
 DRY_L[wp] = spl0; DRY_R[wp] = spl1;
 rp = (wp - LAT) & RMASK;
 
+// Neutral fast path (D4): every part off and silent, no crossfade running, no HP filters
+// live: keep the histories and output the delayed input (same values as the full path).
+fast = !slider1 && !slider10 && !slider40 && slider5 == 0 && gw.v == 0 && gp.v == 0 && gi.v == 0
+       && xf_i >= RAMP && !hp_was && lt_quiet_ok();
+fast ? (
+  W_RING[wp] = (spl0 + spl1) / 2;
+  spl0 = DRY_L[rp];
+  spl1 = DRY_R[rp];
+) : (
+
 // ---- part 1: Width = g_w * HP{M}[n - LAT - D]
 m_in = (spl0 + spl1) / 2;
-W_RING[wp] = m_in;                   // the HP variants always run (6 biquads), so any
-(W_RING + SLOT)[wp] = hp150b.bq(hp150a.bq(m_in));        // switch finds valid history
-(W_RING + 2 * SLOT)[wp] = hp300b.bq(hp300a.bq(m_in));
-(W_RING + 3 * SLOT)[wp] = hp500b.bq(hp500a.bq(m_in));
+W_RING[wp] = m_in;
+// The causal HP variants (6 biquads) run while Width is on or an HP is selected; a variant is
+// used only after it has run for 2*LAT (its ring then holds settled history), before that
+// Width reads the plain ring and crossfades to the HP variant once it is ready.
+hp_live = slider1 || slider5 > 0 || gw.v != 0;
+hp_live && !hp_was ? hp_from = cnt;
+hp_was = hp_live;
+hp_live ? (
+  (W_RING + SLOT)[wp] = hp150b.bq(hp150a.bq(m_in));
+  (W_RING + 2 * SLOT)[wp] = hp300b.bq(hp300a.bq(m_in));
+  (W_RING + 3 * SLOT)[wp] = hp500b.bq(hp500a.bq(m_in));
+);
+// variant 4 = Linear Side HP from the engine (its ring is indexed one block later: 2K)
+w_var_new = slider5 == 0 ? 0 : slider6 == 1 && cnt >= c_vfrom[2] ? 4 : cnt - hp_from >= 2 * LAT ? slider5 : 0;
 tap_update();
-s_w = (W_RING + w_var * SLOT)[(wp - LAT - D) & RMASK];
+s_w = (w_var == 4 ? OUT_BASE + 2 * SLOT : W_RING + w_var * SLOT)[(wp - (w_var == 4 ? 2 * K : LAT) - D) & RMASK];
 xf_i < RAMP ? (
   xf_i += 1;
-  s_w = (W_RING + w_var_old * SLOT)[(wp - LAT - D_old) & RMASK] * (1 - xf_i / RAMP) + s_w * (xf_i / RAMP);
+  s_w = (w_var_old == 4 ? OUT_BASE + 2 * SLOT : W_RING + w_var_old * SLOT)[(wp - (w_var_old == 4 ? 2 * K : LAT) - D_old) & RMASK]
+        * (1 - xf_i / RAMP) + s_w * (xf_i / RAMP);
 );
 g_w = gw.ramp_tick();
 s_w *= g_w;
 
-s_add = s_w;
+// ---- part 2: Panorama, and Low ITD Phase mode (IPD): engine outputs, read 2K later
+rq = (cnt - 2 * K) & RMASK;
+gp.ramp_set(slider10 && cnt >= c_vfrom[0] ? 2 ^ slider11 : 0);
+gi.ramp_set(slider40 && slider43 == 1 && cnt >= c_vfrom[1] ? 1 : 0);
+g_p = gp.ramp_tick(); g_i = gi.ramp_tick();
+s_pan = g_p * (OUT_BASE)[rq];
+s_ipd = g_i * (OUT_BASE + SLOT)[rq];
+
+s_add = s_w + s_pan + s_ipd;
 spl0 = DRY_L[rp] + s_add;
 spl1 = DRY_R[rp] - s_add;
-wp = (wp + 1) & RMASK;
+);
+cnt += 1;
+hop_pos += 1; hop_pos >= K ? hop_pos = 0;

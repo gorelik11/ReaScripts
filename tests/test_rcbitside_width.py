@@ -137,8 +137,7 @@ def band_db(sig, ref, sr, lo, hi):
     return 10 * np.log10(a / b)
 
 
-@pytest.mark.parametrize("typ", [0, pytest.param(1, marks=pytest.mark.xfail(
-    reason="Linear HP needs the Task 3 engine", strict=True))])
+@pytest.mark.parametrize("typ", [0, 1])
 @pytest.mark.parametrize("hp,fc", [(1, 150), (2, 300), (3, 500)])
 def test_side_hp(typ, hp, fc):
     sr = 48000
