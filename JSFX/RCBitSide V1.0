@@ -441,7 +441,16 @@ function boundary() local(f, c, m, lr) (
   job_i = 0;
 );
 
-function lt_quiet_ok() ( 1 );        // Low ITD Time mode (Task 4) adds its own condition
+// ---- Low ITD, Time mode: the low band of BOTH inputs (linear-phase LP, convolvers 3/4,
+// aligned to LAT) is always available; tau > 0 delays L's low band, tau < 0 R's:
+// X_out += lpX[n - d] - lpX[n], d = floor(|tau| srate / 1000 + 0.5).  tau = 0 adds exactly 0.
+// A change of d or side crossfades the old and new term over 5 ms.
+function lt_quiet_ok() ( lt_d == 0 && lt_xf >= RAMP );
+function lt_term(d, side) local(o) (
+  o = OUT_BASE + (3 + side) * SLOT;
+  d == 0 ? 0 : o[(cnt - 2 * K - d) & RMASK] - o[(cnt - 2 * K) & RMASK];
+);
+lt_d = lt_d_old = 0; lt_side = lt_side_old = 0; lt_xf = RAMP; lt_busy = 0;
 
 // ---- initial state: everything built and committed before any audio
 xm_cur = XM0; xm_prev = XM1; xl_cur = XL0; xl_prev = XL1; xr_cur = XR0; xr_prev = XR1;
@@ -530,8 +539,27 @@ s_pan = g_p * (OUT_BASE)[rq];
 s_ipd = g_i * (OUT_BASE + SLOT)[rq];
 
 s_add = s_w + s_pan + s_ipd;
-spl0 = DRY_L[rp] + s_add;
-spl1 = DRY_R[rp] - s_add;
+
+// ---- part 3, Time mode
+lt_d_t = slider40 && slider43 == 0 && cnt >= c_vfrom[3] && cnt >= c_vfrom[4]
+         ? floor(abs(slider41) * srate / 1000 + 0.5) : 0;
+lt_side_t = slider41 < 0;
+(lt_d_t != lt_d || (lt_d_t != 0 && lt_side_t != lt_side)) && lt_xf >= RAMP ? (
+  lt_d_old = lt_d; lt_side_old = lt_side; lt_d = lt_d_t; lt_side = lt_side_t; lt_xf = 0;
+);
+lt_add_l = lt_add_r = 0;
+lt_d != 0 ? ( lt_v = lt_term(lt_d, lt_side); lt_side ? lt_add_r = lt_v : lt_add_l = lt_v; );
+lt_xf < RAMP ? (
+  lt_xf += 1; lt_tt = lt_xf / RAMP;
+  lt_add_l *= lt_tt; lt_add_r *= lt_tt;
+  lt_d_old != 0 ? (
+    lt_v = lt_term(lt_d_old, lt_side_old) * (1 - lt_tt);
+    lt_side_old ? lt_add_r += lt_v : lt_add_l += lt_v;
+  );
+);
+lt_busy = lt_d != 0 || lt_xf < RAMP;
+spl0 = DRY_L[rp] + s_add + lt_add_l;
+spl1 = DRY_R[rp] - s_add + lt_add_r;
 );
 cnt += 1;
 hop_pos += 1; hop_pos >= K ? hop_pos = 0;
