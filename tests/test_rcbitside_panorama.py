@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from rcbitside_ysfx import k_for, mid_ok, mono, needs_ysfx, run
+from rcbitside_ysfx import engine_phase, k_for, mid_ok, mono, motion_hops, needs_ysfx, run, wrap180
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import rcbitside_oracle as O  # noqa: E402
@@ -82,16 +82,18 @@ def test_point_change_smooth():
     f0 = 3000.0                    # inside the P3 zone (2000..6000)
     m = 0.5 * np.sin(2 * np.pi * f0 * np.arange(n) / sr)
     x = np.vstack([m, m])
-    gens, angs = [], []
+    gens, phs = [], []
 
     def probe(h, s, e):
         gens.append(h.read_var("kern_gen"))
-        angs.append(h.read_var("pe_a3"))
+        phs.append(engine_phase(h))
     y, h = run(sr, x, {1: 0, 10: 1}, ((CH, 26, -90),), probe=probe)
     gens = np.array(gens)
-    assert gens[-1] - gens[CH // 512 - 1] == 8
-    a = np.unwrap(np.radians(angs))
-    assert np.max(np.abs(np.diff(np.degrees(a)))) <= 20 + 1e-9
+    new = list(CHATGPT)
+    new[2] = (2000, -90)
+    assert gens[-1] - gens[CH // 512 - 1] == motion_hops(sr, CHATGPT, new)   # per-bin rule
+    steps = [np.max(np.abs(wrap180(b - a))) for a, b in zip(phs, phs[1:])]
+    assert max(steps) <= 20 + 1e-9
     s = side(y)
     lat = int(h.read_var("LAT"))
     g = 2 ** -2.5 * 0.5

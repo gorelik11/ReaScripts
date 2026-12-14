@@ -106,3 +106,24 @@ def host_io(x, sr):
     samples by ~1e-16 (measured), so "bit-exact" in these tests means equal to this."""
     h = JsfxHost(str(PASSTHROUGH), srate=sr)
     return h.process(x)
+
+
+def wrap180(d):
+    return d - 360 * np.floor((np.asarray(d, dtype=float) + 180) / 360)
+
+
+def engine_phase(h):
+    """The engine's per-bin Panorama phase (deg), K/2 + 1 bins."""
+    K = int(h.read_var("K"))
+    return h.read_mem(int(h.read_var("PHE")), K // 2 + 1)
+
+
+def motion_hops(sr, old_points, new_points, curve="zones"):
+    """Kernel generations a change needs under the per-bin <= 20 deg/hop rule."""
+    import sys as _s
+    _s.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import rcbitside_oracle as O
+    K = k_for(sr)
+    f = np.arange(K // 2 + 1) * sr / K
+    d = wrap180(O.phase_curve(f, new_points, curve, sr, K) - O.phase_curve(f, old_points, curve, sr, K))
+    return int(np.ceil(np.max(np.abs(d)) / 20 - 1e-12))

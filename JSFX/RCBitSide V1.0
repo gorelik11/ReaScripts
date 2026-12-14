@@ -59,6 +59,10 @@ wp = 0; cnt = 0; hp_was = 0; hp_from = 0;
 MT_A = 1 - exp(-4 / (0.3 * srate));     // 300 ms, updated every 4th sample
 mt_mm = mt_ss = mt_ll = mt_rr = mt_lr = 0;
 RAMP = floor(0.005 * srate + 0.5);  // every ramp / crossfade: 5 ms linear
+// longest Width delay: 40 ms, but LAT + D must stay inside the ring (above 192 kHz that
+// caps the delay at RING - 1 - LAT samples, ~32 ms at 384 kHz)
+DMAX = min(floor(0.04 * srate + 0.5), RING - 1 - LAT);
+ITD_DMAX = floor(0.7 * srate / 1000 + 0.5);
 
 // ---- linear 5 ms ramp of a value: value(i) = from + (to - from) * i / RAMP, i = 1..RAMP,
 // then exactly `to` (so a resting level is exactly 2^bits).
@@ -89,7 +93,7 @@ hp300a.bq_hp(300); hp300b.bq_hp(300);
 hp500a.bq_hp(500); hp500b.bq_hp(500);
 
 function width_targets() (
-  D_new = floor(slider3 * srate / 1000 + 0.5);
+  D_new = min(floor(slider3 * srate / 1000 + 0.5), DMAX);
   w_var_new = slider5;               // TODO Task 3: Linear type reads the engine ring
   gw.ramp_set(slider1 ? (slider4 ? -1 : 1) * 2 ^ slider2 : 0);
 );
@@ -99,7 +103,7 @@ function tap_update() (
     D_old = D; w_var_old = w_var; D = D_new; w_var = w_var_new; xf_i = 0;
   );
 );
-D = D_old = floor(slider3 * srate / 1000 + 0.5);
+D = D_old = min(floor(slider3 * srate / 1000 + 0.5), DMAX);
 w_var = w_var_old = 0; xf_i = RAMP;
 width_targets();
 gw.ramp_jump(gw.target);
@@ -125,6 +129,7 @@ P = 38 * SLOT;                       // small arrays
 pe_f = P; pe_a = P + 8;              // engine (moving) point values, P1..P5
 sp_f = P + 16; sp_u = P + 24; sp_d = P + 32; sp_x = P + 40;   // sorted / unwrapped / pchip
 z_lo = P + 48; z_hi = P + 56;        // zone edges per border
+PHE = P + 1024;                      // engine phase per bin (deg), K/2 + 1 words
 act = P + 100; pend = P + 104; haspend = P + 108; fading = P + 112; fadeA = P + 116;
 bsig = P + 120;                      // built signature per family (ipd uses bsig2 too)
 bsig2 = P + 124;
@@ -219,6 +224,25 @@ function pan_phi(f, curve) local(phi, i, v, k, h, t, t2, t3, x, s, inside) (
   phi;
 );
 
+function pan_targets_to_engine() local(i) (
+  i = 0; loop(5, pe_f[i] = slider(21 + 2 * i); pe_a[i] = slider(22 + 2 * i); i += 1);
+  pe_curve = slider12;
+  pe_a3 = pe_a[2];
+);
+
+// Motion (owner decision: movement audible while dragging, smooth): the kernel's phase is
+// limited PER BIN.  Each pan build takes the sliders' curve as the target and moves every
+// bin's engine phase PHE[k] toward it by at most 20 deg (shortest way); a build that had to
+// clamp leaves the family dirty, so the next hop builds the next step.  This bounds every
+// change (angle drags, frequency drags that cross a neighbour, Zones <-> Smooth, +-180 ties)
+// to a 20 deg crossfade per hop: dip <= cos(10 deg) = -0.13 dB.  One step per COMMITTED
+// build, so large host blocks only make the motion slower, never steeper.
+function pan_targets_changed() local(i, ch) (
+  ch = slider12 != pe_curve;
+  i = 0; loop(5, ch |= slider(21 + 2 * i) != pe_f[i] || slider(22 + 2 * i) != pe_a[i]; i += 1);
+  ch;
+);
+
 // ---- kernel builder (one family at a time, in stages).  Spectral families (pan, ipd):
 // fill H on the K grid (natural order, Hermitian), inverse FFT, periodic Blackman window
 // into the slot's real parts, then FFT 2K.  FIR families (hp, lp): windowed sinc (Kaiser 10),
@@ -240,7 +264,7 @@ function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, 
   f = b_f; dst = ks(f, b_slot); st = b_st; spec = f <= 1;
   nb = ceil((K / 2 + 1) / BCH); nw = K / WCH;
   // spectral families (pan, ipd): flat single-level branches on purpose
-  spec && st == 0 && f == 0 ? ( pan_snapshot(); b_curve = pe_curve; );
+  spec && st == 0 && f == 0 ? ( pan_targets_to_engine(); pan_snapshot(); b_curve = pe_curve; b_moving = 0; );
   spec && st == 0 && f == 1 ? ( b_tau = slider41; b_fc = slider42; bsig[1] = b_tau; bsig2[1] = b_fc; );
   spec && st == 0 ? memset(BLD, 0, 2 * K);
   spec && st >= 1 && st <= nb ? (
@@ -252,7 +276,12 @@ function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, 
       fk = kk * srate / K;
       sg = kk & 1 ? -1 : 1;
       f == 0 ? (
-        ph = pan_phi(fk, b_curve) * $pi / 180;
+        ph = pan_phi(fk, b_curve);                        // target phase of this bin
+        x = ph - PHE[kk]; x -= 360 * floor((x + 180) / 360);
+        b_moving |= !b_jump && abs(x) > 20;
+        ph = !b_jump && abs(x) > 20 ? PHE[kk] + 20 * sign(x) : ph;   // value form only
+        PHE[kk] = ph;
+        ph *= $pi / 180;
         BLD[2 * kk] = cos(ph) * sg;
         BLD[2 * kk + 1] = (kk == 0 || kk == K / 2) ? 0 : sin(ph) * sg;
       ) : (
@@ -306,13 +335,13 @@ function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, 
   );
   !spec && st == 2 * nw + 1 ? ( fft(dst, N2); fft_permute(dst, N2); );
   b_st += 1;
-  b_st >= b_n ? ( pend[f] = b_slot; haspend[f] = 1; b_f = -1; );
+  b_st >= b_n ? ( pend[f] = b_slot; haspend[f] = 1; f == 0 ? pan_conv = !b_moving; b_f = -1; );
   b_f < 0;
 );
 
 // ---- what each family wants built (compared with what was last snapshotted)
 function fam_dirty(f) local(w) (
-  w = f == 0 ? pan_dirty :
+  w = f == 0 ? pan_targets_changed() || !pan_conv :
       f == 1 ? slider41 != bsig[1] || slider42 != bsig2[1] :
       f == 2 ? (slider5 > 0 ? (slider5 == 1 ? 150 : slider5 == 2 ? 300 : 500) : 150) != bsig[2] :
       slider42 != bsig[3];
@@ -321,41 +350,15 @@ function fam_dirty(f) local(w) (
 function commit_now(f) ( act[f] = pend[f]; haspend[f] = 0; fading[f] = 0; kern_gen += 1; );
 // whole build of everything dirty, committed at once (only before any audio)
 function build_all_now() local(f) (
+  b_jump = 1;                         // before audio: the phase goes straight to its target
   b_f >= 0 ? ( f = b_f; while (b_stage() == 0); commit_now(f); );
   f = 0; loop(4,
     fam_dirty(f) ? (
-      f == 0 ? pan_dirty = 0;
       b_start(f); while (b_stage() == 0); commit_now(f);
     );
     f += 1;
   );
-);
-function pan_targets_to_engine() local(i) (
-  i = 0; loop(5, pe_f[i] = slider(21 + 2 * i); pe_a[i] = slider(22 + 2 * i); i += 1);
-  pe_curve = slider12;
-  pan_dirty = 1;
-  pe_a3 = pe_a[2];
-);
-// one hop of motion: angle <= 20 deg (shortest way), frequency <= 1/6 octave
-function pan_motion() local(i, d, tf, r, moved) (
-  moved = 0;
-  i = 0; loop(5,
-    d = astep(pe_a[i], slider(22 + 2 * i));
-    d != 0 ? (
-      moved = 1;
-      pe_a[i] = abs(d) <= 20 ? slider(22 + 2 * i) : wrap180(pe_a[i] + 20 * sign(d));
-    );
-    tf = slider(21 + 2 * i);
-    tf != pe_f[i] ? (
-      moved = 1;
-      r = log(tf / pe_f[i]) / log(2);
-      pe_f[i] = abs(r) <= 1 / 6 ? tf : pe_f[i] * 2 ^ (sign(r) / 6);
-    );
-    i += 1;
-  );
-  slider12 != pe_curve ? ( pe_curve = slider12; moved = 1; );
-  moved ? pan_dirty = 1;
-  pe_a3 = pe_a[2];
+  b_jump = 0;
 );
 
 // ---- jobs: input FFTs and convolutions, each run at hop offset j * K/16
@@ -417,7 +420,7 @@ function run_job(j) ( j == 10 ? job_fft_m() : j == 11 ? job_fft_lr() : job_conv(
 function c_want(c) (
   c == 0 ? slider10 || gp.v != 0 :
   c == 1 ? (slider40 && slider43 == 1) || gi.v != 0 :
-  c == 2 ? (slider5 > 0 && slider6 == 1) || w_var == 4 || w_var_old == 4 :
+  c == 2 ? ((slider1 || gw.v != 0) && slider5 > 0 && slider6 == 1) || w_var == 4 || (xf_i < RAMP && w_var_old == 4) :
   (slider40 && slider43 == 0) || lt_busy;
 );
 // hop boundary at absolute sample `cnt` (block [cnt-K, cnt) is in the rings)
@@ -428,11 +431,12 @@ function boundary() local(f, c, m, lr) (
     haspend[f] ? ( fadeA[f] = act[f]; act[f] = pend[f]; haspend[f] = 0; fading[f] = 1; kern_gen += 1; );
     f += 1;
   );
-  b_f != 0 ? pan_motion();          // after the commit: one motion step per hop
   job_n = 0; m = lr = 0;
   c = 0; loop(5,
     c_want(c) ? (
-      !c_on[c] ? ( c_on[c] = 1; c_fresh[c] = 1; c_vfrom[c] = cnt + K; );
+      // valid once the oldest index it is read at was written while on: + max delay
+      !c_on[c] ? ( c_on[c] = 1; c_fresh[c] = 1;
+                   c_vfrom[c] = cnt + K + (c == 2 ? DMAX : c >= 3 ? ITD_DMAX : 0); );
       m |= c <= 2; lr |= c >= 3;
     ) : ( c_on[c] = 0; c_vfrom[c] = 1000000000000000000; );
     c += 1;
@@ -461,7 +465,7 @@ memset(act, 0, 4); memset(haspend, 0, 4); memset(fading, 0, 4);
 memset(bsig, -1, 4); memset(bsig2, -1, 4); bsig[0] = 0;
 memset(c_on, 0, 5); memset(c_vfrom, 1000000000000000000, 5);
 c = 0; loop(5, memset(OUT_BASE + c * SLOT, 0, SLOT); memset(TAIL_BASE + c * SLOT, 0, K); c += 1);
-kern_gen = 0; n_fft = 0;
+kern_gen = 0; n_fft = 0; pan_conv = 0; b_jump = 0; b_moving = 0;
 pan_targets_to_engine();
 build_all_now();
 
@@ -491,7 +495,6 @@ b_f < 0 ? (
   b_pick = -1;
   fam_dirty(3) ? b_pick = 3; fam_dirty(2) ? b_pick = 2; fam_dirty(1) ? b_pick = 1; fam_dirty(0) ? b_pick = 0;
   b_pick >= 0 ? (
-    b_pick == 0 ? pan_dirty = 0;
     b_start(b_pick);
     b_left = max(1, ceil(b_n * samplesblock / (K / 2)));
   );

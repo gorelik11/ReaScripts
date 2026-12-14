@@ -8,7 +8,12 @@ import numpy as np
 import pytest
 
 import rcbitside_ysfx as R
-from rcbitside_ysfx import PLUGIN, needs_ysfx
+from rcbitside_ysfx import PLUGIN, engine_phase, motion_hops, needs_ysfx, wrap180
+
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parent.parent / 'tools'))
+import rcbitside_oracle as O  # noqa: E402
 
 pytestmark = needs_ysfx
 
@@ -73,7 +78,7 @@ def test_drag_point_moves_sound():
     ex, ey = arc_xy(h, 120)
     assert abs(px - ex) <= 1 and abs(py - ey) <= 1
     kern0 = h.read_mem(*KERN)
-    pe0, kg0 = var(h, "pe_a3"), var(h, "kern_gen")
+    pe0, kg0 = engine_phase(h), var(h, "kern_gen")
 
     h.gfx_frame(px, py, 0)
     h.gfx_frame(px, py, 1)
@@ -85,19 +90,23 @@ def test_drag_point_moves_sound():
         assert h.read_var("slider26") == round(h.read_var("slider26"))
         # @gfx never touches the engine
         assert np.array_equal(h.read_mem(*KERN), kern0)
-        assert var(h, "pe_a3") == pe0 and var(h, "kern_gen") == kg0
+        assert np.array_equal(engine_phase(h), pe0) and var(h, "kern_gen") == kg0
     h.gfx_frame(round(x), round(y), 0)
     assert abs(h.read_var("slider26") - 90) <= 2
     assert 26 in h.automations()
     target = h.read_var("slider26")
 
-    seen = [var(h, "pe_a3")]
+    # the engine follows per bin, <= 20 deg per step, and ends on the target curve
+    seen = [engine_phase(h)]
     for _ in range(4 * 12):                           # 12 hops of K = 2048
         blocks(h, 1)
-        seen.append(var(h, "pe_a3"))
-    steps = [abs(astep(a, b)) for a, b in zip(seen, seen[1:])]
-    assert max(steps) <= 20
-    assert seen[-1] == target
+        seen.append(engine_phase(h))
+    steps = [np.max(np.abs(wrap180(b - a))) for a, b in zip(seen, seen[1:])]
+    assert max(steps) <= 20 + 1e-9
+    pts = list(zip(FREQS, CHATGPT)); pts[2] = (FREQS[2], target)
+    K = int(h.read_var("K"))
+    f = np.arange(K // 2 + 1) * 48000 / K
+    assert np.max(np.abs(wrap180(seen[-1] - O.phase_curve(f, pts, "zones", 48000, K)))) <= 1e-9
     assert var(h, "kern_gen") > kg0
 
 
@@ -128,10 +137,9 @@ def test_preset_button():
     assert h.read_var("slider12") == 0
     auto = h.automations()
     assert set(range(21, 31)) | {12} <= auto
-    hops = math.ceil(max(abs(astep(a, b)) for a, b in zip(old, AIR)) / 20)
+    # per-bin rule: generations = ceil(max per-bin phase change / 20)
+    hops = motion_hops(48000, list(zip(FREQS, old)), list(zip(FREQS, AIR)))
     blocks(h, 4 * (hops + 4))
-    pe_a = h.read_mem(int(var(h, "pe_a")), 5)
-    assert list(pe_a) == AIR
     assert var(h, "kern_gen") - kg0 == hops
 
     h.click(var(h, "gui_gpt_x"), var(h, "gui_gpt_y"))
