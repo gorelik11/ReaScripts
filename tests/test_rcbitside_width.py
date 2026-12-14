@@ -183,3 +183,25 @@ def test_switch_on_with_hp_has_history():
     d = np.max(np.abs(np.diff(s[CH:])))
     d_ref = np.max(np.abs(np.diff(s[CH + 30000:])))
     assert d <= 1.5 * d_ref
+
+
+@pytest.mark.parametrize("slider,before,after", [(1, 0, 1), (2, -2.5, -6), (4, 0, 1), (3, 15, 20)])
+def test_width_follows_slider_without_at_slider(slider, before, after):
+    """The GUI writes sliders with slider_automate; REAPER need not run @slider afterwards.
+    A Width slider written WITHOUT request_slider must still reach the audio."""
+    from rcbitside_ysfx import JsfxHost, PLUGIN
+    sr = 48000
+    x = mono(sr, 2.0)
+    h = JsfxHost(str(PLUGIN), srate=sr, block=512)
+    h.play()
+    h.host_slider(1, 1 if slider != 1 else before)
+    y = np.zeros_like(x)
+    for s in range(0, x.shape[1], 512):
+        if s == CH:
+            h.set_slider(slider, after)          # no request_slider(): @slider does not run
+        y[:, s:s + 512] = h.process(x[:, s:s + 512])
+    lat = int(h.read_var("LAT"))
+    D = D_of(sr, 20 if slider == 3 else 15)
+    g = (-1 if slider == 4 else 1) * 2 ** (-6 if slider == 2 else -2.5)
+    st = CH + 2 * R_of(sr) + 512
+    assert np.max(np.abs(side(y)[st:] - g * x[0, st - lat - D:x.shape[1] - lat - D])) <= 1e-12

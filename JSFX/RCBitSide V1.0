@@ -469,18 +469,12 @@ build_all_now();
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 width_targets();
 // before any audio the kernels are built whole (valid while stopped); afterwards @block
-// meter readouts (dB floors at -150)
-m_sm_db = 10 * log10(max(mt_ss, 0.000000000000001 * max(mt_mm, 0.000000000000001)) / max(mt_mm, 0.000000000000001));
-m_stmono_db = 10 * log10(max(mt_ll + mt_rr, 0.000000000000001) / max(2 * mt_mm, 0.000000000000001));
-m_corr = mt_lr / sqrt(max(mt_ll * mt_rr, 0.000000000000000000000000000001));
-lt_time = slider40 && slider43 == 0 && slider41 != 0;
-m_mono_exact = !(lt_time && lt_d > 0);
-m_comb_notch_hz = lt_time ? 1000 / (2 * abs(slider41)) : 0;
-m_comb_500_db = lt_time ? 20 * log10(abs(cos($pi * 500 * abs(slider41) / 1000))) : 0;
 // builds them in stages and the engine moves toward the sliders one hop at a time
 cnt == 0 ? ( pan_targets_to_engine(); build_all_now(); );
 
 @block
+// sliders written by the GUI (slider_automate) need not trigger @slider: re-read them
+width_targets();
 // meter readouts (dB floors at -150)
 m_sm_db = 10 * log10(max(mt_ss, 0.000000000000001 * max(mt_mm, 0.000000000000001)) / max(mt_mm, 0.000000000000001));
 m_stmono_db = 10 * log10(max(mt_ll + mt_rr, 0.000000000000001) / max(2 * mt_mm, 0.000000000000001));
