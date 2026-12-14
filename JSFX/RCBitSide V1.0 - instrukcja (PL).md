@@ -46,7 +46,7 @@ Wtyczka jest przeznaczona do produkcji i miksu, nie do grania na żywo przez mon
 
 ---
 
-## 3. Trzy części
+## 3. Cztery części
 
 Każda część ma własny przełącznik (checkbox w nagłówku sekcji). Wyłączona część nie zużywa
 procesora. Wszystkie przełączenia są płynne (5 ms), bez trzasków.
@@ -60,7 +60,7 @@ z odwróconą fazą po jednej stronie) — ale tylko w Side, więc mono się nie
 |---|---|
 | **Width On** | Włącza część. |
 | **Level (bit)** | Poziom Side, od −12 do 0 bitów, krok 0,05. Domyślnie −2,5. |
-| **Delay (ms)** | Opóźnienie kopii, 1–40 ms, krok 0,5. Domyślnie **15 ms** (wybrane na odsłuchu). |
+| **Delay (ms)** | Opóźnienie kopii, 1–40 ms, krok 0,5. Domyślnie **15 ms** (wybrane na odsłuchu). Powyżej 192 kHz maksimum to ok. 32 ms. |
 | **Polarity** | + albo −: zamienia strony obrazu. |
 | **Side HP** | Filtr górnoprzepustowy tylko na Side: Off, 150, 300, 500 Hz. Zabiera bas z Side, czyli „przywraca środek” — bas zostaje w mono, a szerokość jest od środka pasma w górę. |
 | **HP Type** | **Causal** — klasyczny filtr Linkwitz-Riley 24 dB/okt; **Linear** — filtr liniowo-fazowy, bardzo stromy. |
@@ -85,6 +85,7 @@ płynnie przechodzi przez punkty.
 | **Panorama On** | Włącza część. |
 | **Level (bit)** | Poziom Side tej części, krok 0,05 bita. Domyślnie −2,5. |
 | **Curve** | Zones albo Smooth. |
+| **Center (%)** | Ile zostawić „synfazowej” części Side (0–100 %, domyślnie 100). To ona naprawdę przechyla obraz w lewo lub w prawo — jeden kanał robi się fizycznie głośniejszy. Przy **0 %** obraz jest obiektywnie na środku (wskaźnik BALANCE pokazuje 0), a zostaje tylko różnica faz: przestrzeń „nad głową”. Mono się nie zmienia, procesor też nie. |
 | **P1…P5 Freq / Angle** | Punkty mapy. W oknie: przeciągnij punkt po łuku nad głową (kąt), kółko myszy nad punktem zmienia częstotliwość. |
 
 Presety:
@@ -92,9 +93,10 @@ Presety:
 - **ChatGPT map** — 20/400/2000/6000/11000 Hz, kąty 25/60/120/160/180 (domyślny).
 - **±90 Air** — te same częstotliwości, kąty +90/−90/+90/−90/+90: obraz w środku, „nad głową”.
 
-Ruch punktów **słychać od razu** i można go automatyzować. Wtyczka przesuwa kąt najwyżej o 20°
-na blok przetwarzania (ok. 43 ms), więc nawet szybki ruch jest płynny: chwilowy spadek
-poziomu wynosi najwyżej 0,13 dB.
+Ruch punktów **słychać od razu** i można go automatyzować. Wtyczka zmienia fazę w każdym
+paśmie najwyżej o 20° na blok przetwarzania (ok. 43 ms), więc każdy ruch — kąt, częstotliwość
+(także przez sąsiedni punkt), Zones↔Smooth, Center — jest płynny: chwilowy spadek poziomu
+wynosi najwyżej 0,13 dB. Duża zmiana (np. zmiana presetu) trwa do ok. 0,4 s.
 
 ### Część 3 — Low ITD (przesunięcie basu)
 
@@ -105,7 +107,7 @@ różnica czasu między uszami).
 | Kontrolka | Co robi |
 |---|---|
 | **Low ITD On** | Włącza część. |
-| **Shift (ms)** | Przesunięcie, −0,7 … +0,7 ms, krok 0,01. |
+| **Shift (ms)** | Przesunięcie, −0,7 … +0,7 ms, krok 0,01. W trybie **Phase** okno pokazuje wynikową różnicę faz między kanałami (**IPD**, w stopniach), np. 0,37 ms ≈ 67°. |
 | **Crossover (Hz)** | Górna granica przesuwanego basu, 200–1500 Hz. |
 | **Mode** | **Time** albo **Phase** (opis niżej). |
 
@@ -117,16 +119,35 @@ różnica czasu między uszami).
 > w mono o **6,9 dB**. Przy 0,5 ms: −3 dB przy 500 Hz. Okno pokazuje to na bieżąco.
 > Gdy mono ma znaczenie — używaj trybu Phase.
 
+### Część 4 — Shelf (cień głowy, „powietrze”)
+
+Statyczny filtr półkowy wysokich tonów (ten sam co w RCBitNova: TPT-SVF), tylko w wersji
+bezpiecznej dla mono.
+
+| Kontrolka | Co robi |
+|---|---|
+| **Shelf On** | Włącza część (płynnie, 5 ms). Wyłączona nie liczy się wcale. |
+| **Placement** | **Side** — półka na całym Side (np. ciemniejsza albo jaśniejsza szerokość). **Left near / Right near** — „cień głowy”: bliższe ucho dostaje półkę, dalsze ucho jej lustro (2 − wzmocnienie). Suma L+R zostaje dokładnie oryginałem. |
+| **Freq (Hz)** | Częstotliwość półki, 500–16000 Hz (cień głowy: 1,5–4 kHz). |
+| **Q** | 0,1–2, domyślnie 0,707 (bez garbu). |
+| **Macro / Micro / Bit Ratio** | Wzmocnienie jak w RCBitNova: 2^((Macro + Micro/100) × Ratio) bitów. Ujemne = w dół. |
+
+Przykład: Right near, −0,5 bita przy 3 kHz → prawe ucho ciemniejsze o 3 dB, lewe jaśniejsze
+o ok. 2,3 dB — obraz przesuwa się w lewo, a mono się nie zmienia. Wzmocnienie +1 bit w L/R
+oznacza, że dalsze ucho traci górę całkowicie.
+
 ---
 
 ## 4. Wskaźniki
 
 | Wskaźnik | Znaczenie |
 |---|---|
+| **BALANCE** | Który kanał jest głośniejszy, ±3 dB (w lewo = L głośniejszy). Pokazuje rzeczywisty przechył obrazu. |
+| **CORRELATION** | Korelacja L/R, −1 … +1: 1 = mono, 0 = zupełnie szeroko, poniżej 0 — uwaga na fazę. |
 | **S/M** | Poziom Side względem Mid (dB). −15 dB = domyślna szerokość. |
 | **Stereo vs mono** | O ile stereo jest głośniejsze niż mono (dB). |
-| **Correlation** | Korelacja L/R: 1 = mono, 0 = zupełnie szeroko. |
 | **MONO = ORIGINAL** | Świeci, gdy suma mono jest dokładnie oryginałem (zawsze, poza Low ITD w trybie Time). |
+| **MONO** (przycisk) | Odsłuch sumy (L+R)/2 na obu wyjściach — test zgodności z mono bez wychodzenia z wtyczki. Wskaźniki nadal mierzą stereo. |
 
 ---
 
@@ -137,6 +158,8 @@ różnica czasu między uszami).
 3. Dla bardziej „otwartego” obrazu: Panorama On, preset **±90 Air** albo **ChatGPT map**,
    poziom −2,5 bita; obie części sumują się.
 4. Bas w jedną stronę: Low ITD, tryb **Phase**, np. −0,5 ms (lewo).
-5. Sprawdź mono (np. przyciskiem mono na masterze): ma brzmieć jak oryginał.
+5. Jeśli obraz realnie ucieka w bok (BALANCE ≠ 0): zmniejsz **Center** w Panoramie.
+6. Cień głowy: Shelf, Left/Right near, ok. 3 kHz, −0,5 bita.
+7. Sprawdź mono przyciskiem **MONO** we wtyczce: ma brzmieć jak oryginał.
 
 Do zwężania materiału, który już jest stereo, służy Freqphaser — RCBitSide tylko poszerza.
