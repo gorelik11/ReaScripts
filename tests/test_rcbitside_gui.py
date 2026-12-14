@@ -428,11 +428,11 @@ def _amp(y, f, sec):
     return math.hypot(*c)
 
 
-@pytest.mark.parametrize("pl", [0, 1])
-def test_shelf_curve_matches_plugin(pl):
+@pytest.mark.parametrize("pl,mirror", [(0, 1), (1, 1), (1, 0), (2, 0)])
+def test_shelf_curve_matches_plugin(pl, mirror):
     """The GUI's shelf curve (near and far, dB) equals the plugin's measured response."""
     settings = {1: 0, 60: 1, 61: pl, 62: 2500, 63: 0.9, 64: -2 if pl == 0 else 0,
-                65: 0 if pl == 0 else 50, 66: 0.5 if pl == 0 else 1}
+                65: 0 if pl == 0 else 50, 66: 0.5 if pl == 0 else 1, 67: mirror}
     g = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
     for n, v in settings.items():
         g.host_slider(n, v)
@@ -449,5 +449,36 @@ def test_shelf_curve_matches_plugin(pl):
         if pl == 0:
             assert abs(20 * math.log10(_amp((y[0] - y[1]) / 2, f, 0.5) / 0.3) - near[i]) < 0.02, f
         else:
-            assert abs(20 * math.log10(_amp(y[0], f, 0.5) / 0.3) - near[i]) < 0.02, f
-            assert abs(20 * math.log10(_amp(y[1], f, 0.5) / 0.3) - far[i]) < 0.02, f
+            yn, yo = (y[0], y[1]) if pl == 1 else (y[1], y[0])
+            assert abs(20 * math.log10(_amp(yn, f, 0.5) / 0.3) - near[i]) < 0.02, f
+            assert abs(20 * math.log10(_amp(yo, f, 0.5) / 0.3) - far[i]) < 0.02, f
+    if mirror == 0:
+        assert np.all(far == 0)
+
+
+def test_shelf_mirror_toggle():
+    h = host()
+    h.host_slider(60, 1)
+    h.gfx_frame(-1, -1)
+    h.automations()
+    x, y = var(h, "gui_mir_x"), var(h, "gui_mir_y")
+    h.click(x, y)                                        # Side placement: disabled
+    assert h.read_var("slider67") == 1 and 67 not in h.automations()
+    h.click(var(h, "gui_pl1_x"), var(h, "gui_pl1_y"))
+    h.click(x, y)
+    assert h.read_var("slider67") == 0 and 67 in h.automations()
+    h.click(x, y)
+    assert h.read_var("slider67") == 1
+
+
+@pytest.mark.parametrize("size", [(900, 700), (600, 400)])
+def test_shelf_mirror_off_readout(size):
+    h = host(*size)
+    for n, v in ((60, 1), (61, 2), (64, 1), (66, 1), (67, 0)):
+        h.host_slider(n, v)
+    h.gfx_frame(-1, -1); h.gfx_frame(-1, -1)
+    assert var(h, "gui_sh_far_show") == 1 and var(h, "gui_sh_far_ok") == 1
+    assert var(h, "gui_sh_far_db") == 0
+    n = int(var(h, "gui_shn_n"))
+    assert np.all(h.read_mem(int(var(h, "gui_shfr")), n) == 0)
+    assert not [m for m in h._msgs if "error" in m.lower()]

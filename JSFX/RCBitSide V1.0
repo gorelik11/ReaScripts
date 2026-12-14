@@ -737,6 +737,7 @@ function gui_set(n, v) (
   n == 64 ? ( slider64 = v; slider_automate(slider64); );
   n == 65 ? ( slider65 = v; slider_automate(slider65); );
   n == 66 ? ( slider66 = v; slider_automate(slider66); );
+  n == 67 ? ( slider67 = v; slider_automate(slider67); );
 );
 // value on the slider grid: inv = steps per unit
 function gui_snapv(v, inv) local(q) ( q = floor(v * inv + 0.5); inv >= 1 ? q / inv : q * (1 / inv); );
@@ -1472,7 +1473,8 @@ m_mono_exact == 1 ? (
 gui_txt(722, 468, 150, 20, "MONO = ORIGINAL", 4);
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
 m_mono_exact == 1 ? gui_txt(696, 492, 176, 14, "(L+R)/2 is the input, delayed", 4)
-                  : gui_txt(696, 492, 176, 14, "Low ITD Time alters the mono sum", 4);
+                  : gui_txt(696, 492, 176, 14, slider60 && slider61 > 0 && !slider67
+                                ? "one-sided Shelf alters the mono sum" : "Low ITD Time alters the mono sum", 4);
 sprintf(#gui_v, "latency %d samples", LAT);
 gui_txt(696, 524, 176, 12, #gui_v, 4);
 
@@ -1484,23 +1486,44 @@ gui_cb60_x = gui_tx(36); gui_cb60_y = gui_ty(566 + 12);
 gfx_set(0.16, 0.18, 0.22, 1); gui_rect(256, 572, 1, 108); gui_rect(642, 572, 1, 108);
 
 // placement
-gui_seg(61, 0, 28, 602, 68, 22, "Side");
-gui_seg(61, 1, 98, 602, 72, 22, "L near");
-gui_seg(61, 2, 172, 602, 72, 22, "R near");
-gui_pl0_x = gui_tx(62); gui_pl1_x = gui_tx(134); gui_pl2_x = gui_tx(208);
+// placement = the side that GETS the shelf
+gui_seg(61, 0, 28, 602, 50, 22, "Side");
+gui_seg(61, 1, 80, 602, 50, 22, "Left");
+gui_seg(61, 2, 132, 602, 50, 22, "Right");
+gui_pl0_x = gui_tx(53); gui_pl1_x = gui_tx(105); gui_pl2_x = gui_tx(157);
 gui_pl0_y = gui_pl1_y = gui_pl2_y = gui_ty(613);
+// Mirror (Left/Right only): on = other ear 2M - Shelf(M) (mono exact); off = other ear untouched
+gui_mir_en = slider61 >= 1;
+gui_mir_on = slider67 > 0.5;
+gui_hot_mr = gui_mir_en && gui_in(188, 602, 56, 22);
+gui_press && gui_hot_mr && !gui_claim ? ( gui_claim = 1; gui_set(67, gui_mir_on ? 0 : 1); gui_mir_on = !gui_mir_on; );
+gui_al_m = gui_al; !gui_mir_en ? gui_al *= 0.35;
+gui_hot_mr ? gui_col(0.14, 0.16, 0.20) : gui_col(0.10, 0.115, 0.14); gui_rect(188, 602, 56, 22);
+gui_hot_mr ? gui_col(0.36, 0.64, 0.90) : gui_col(0.21, 0.24, 0.29); gui_frame(188, 602, 56, 22);
+gui_mir_on ? (
+  gui_col(0.36, 0.64, 0.90); gui_rect(194, 607, 12, 12);
+  gui_col(0.05, 0.07, 0.09);
+  gui_line(197, 613, 199.5, 615.8); gui_line(199.5, 615.8, 203.5, 609.8);
+  gui_line(197, 613.7, 199.5, 616.5); gui_line(199.5, 616.5, 203.5, 610.5);
+) : ( gui_col(0.36, 0.40, 0.47); gui_frame(194, 607, 12, 12); );
+gfx_setfont(3); gui_mir_on ? gui_col(0.90, 0.92, 0.95) : gui_col(0.58, 0.63, 0.70);
+gui_txt(209, 602, 34, 22, "Mirror", 5);
+gui_al = gui_al_m;
+gui_mir_x = gui_tx(216); gui_mir_y = gui_ty(613);
 
 // gain = 2^bits, bits = (macro + micro/100) * ratio; far ear (L/R near) = 2 - 2^bits
 gui_sh_bits = (slider64 + slider65 / 100) * slider66;
 gui_sh_lin = 2 ^ gui_sh_bits;
 gui_sh_db = 20 * log10(gui_sh_lin);
 gui_sh_far_show = slider61 >= 1;
-gui_sh_far = 2 - gui_sh_lin;
+gui_sh_mir = slider67 > 0.5;
+gui_sh_far = gui_sh_mir ? 2 - gui_sh_lin : 1;
 gui_sh_far_ok = gui_sh_far > 0;
 gui_sh_far_db = gui_sh_far_ok ? 20 * log10(gui_sh_far) : -150;
-gfx_setfont(3); gui_col(0.42, 0.62, 0.50);
-gui_txt(28, 630, 216, 13, slider61 == 0 ? "Side shelf \xc2\xb7 mono exact"
-                                        : "near ear shelf, far ear mirror \xc2\xb7 mono exact", 4);
+gfx_setfont(3);
+slider61 == 0 ? ( gui_col(0.42, 0.62, 0.50); gui_txt(28, 630, 216, 13, "Side shelf \xc2\xb7 mono exact", 4); );
+slider61 >= 1 && gui_sh_mir ? ( gui_col(0.42, 0.62, 0.50); gui_txt(28, 630, 216, 13, "other ear mirrored \xc2\xb7 mono exact", 4); );
+slider61 >= 1 && !gui_sh_mir ? ( gui_col(1.00, 0.70, 0.30); gui_txt(28, 630, 216, 13, "other ear untouched \xc2\xb7 mono changes slightly", 4); );
 gfx_setfont(1); gui_col(0.90, 0.92, 0.95);
 sprintf(#gui_v, "%s%.2f bit   %s%.2f dB", gui_sg(gui_sh_bits), abs(gui_sh_bits), gui_sg(gui_sh_db), abs(gui_sh_db));
 gui_txt(28, 646, 216, 16, #gui_v, 4);
@@ -1508,11 +1531,12 @@ gui_sh_far_show ? (
   gfx_setfont(3);
   gui_sh_far_ok ? (
     gui_col(0.62, 0.67, 0.74);
-    sprintf(#gui_v, "far ear  %s%.2f dB", gui_sg(gui_sh_far_db), abs(gui_sh_far_db));
+    gui_sh_mir ? sprintf(#gui_v, "other ear  %s%.2f dB", gui_sg(gui_sh_far_db), abs(gui_sh_far_db))
+               : strcpy(#gui_v, "other ear  0.00 dB (untouched)");
   ) : (
     gui_col(1.00, 0.70, 0.30);
-    gui_sh_far == 0 ? strcpy(#gui_v, "far ear  \xe2\x88\x92\xe2\x88\x9e dB (silent highs)")
-                    : sprintf(#gui_v, "far ear  inv  %.2f dB", 20 * log10(-gui_sh_far));
+    gui_sh_far == 0 ? strcpy(#gui_v, "other ear  \xe2\x88\x92\xe2\x88\x9e dB (silent highs)")
+                    : sprintf(#gui_v, "other ear  inv  %.2f dB", 20 * log10(-gui_sh_far));
   );
   gui_txt(28, 665, 216, 13, #gui_v, 4);
 );
@@ -1536,7 +1560,8 @@ gui_trk(520, 620, 112); gui_s66_x0 = gui_wx0; gui_s66_x1 = gui_wx1; gui_s66_y = 
 gfx_setfont(3); gui_col(0.36, 0.40, 0.47);
 gui_txt(268, 664, 364, 13, "gain = 2^((macro + micro/100) \xc3\x97 ratio)    alt+click: default", 4);
 
-// response: Nova's TPT-SVF high shelf, |H| at f (near) or |2 - H| (far), in dB
+// response: Nova's TPT-SVF high shelf, |H| at f (near) or |2 - H| (far, mirror on), in dB;
+// mirror off: the other ear is untouched (0 dB)
 function gui_sh_resp(f, far) local(aa, gg, tt, kq, q0, q1, q2, dr, di, nr, ni, mg) (
   aa = sqrt(2 ^ gui_sh_bits);
   gg = tan($pi * min(slider62, 0.45 * srate) / srate) * sqrt(aa); kq = 1 / slider63;
@@ -1549,12 +1574,13 @@ function gui_sh_resp(f, far) local(aa, gg, tt, kq, q0, q1, q2, dr, di, nr, ni, m
   mg > 0.00000001 ? 20 * log10(mg) : -160;
 );
 gui_shn = gui_m + 400; gui_shfr = gui_m + 600; gui_shn_n = 121;
-gui_shk_b != gui_sh_bits || gui_shk_f != slider62 || gui_shk_q != slider63 || gui_shk_sr != srate ? (
-  gui_shk_b = gui_sh_bits; gui_shk_f = slider62; gui_shk_q = slider63; gui_shk_sr = srate;
+gui_shk_b != gui_sh_bits || gui_shk_f != slider62 || gui_shk_q != slider63 || gui_shk_sr != srate
+  || gui_shk_m != gui_sh_mir ? (
+  gui_shk_b = gui_sh_bits; gui_shk_f = slider62; gui_shk_q = slider63; gui_shk_sr = srate; gui_shk_m = gui_sh_mir;
   gui_i = 0; loop(gui_shn_n,
     gui_f = 20 * 1000 ^ (gui_i / (gui_shn_n - 1));
     gui_shn[gui_i] = gui_sh_resp(gui_f, 0);
-    gui_shfr[gui_i] = gui_sh_resp(gui_f, 1);
+    gui_shfr[gui_i] = gui_sh_mir ? gui_sh_resp(gui_f, 1) : 0;
     gui_i += 1;
   );
 );
@@ -1596,8 +1622,9 @@ while (gui_j >= 0 ? (
   );
   gui_j -= 1; 1; ) : 0);
 gfx_setfont(3);
-gui_col(0.45, 0.75, 1.00); gui_txt(gui_spx + 4, gui_spy + 1, 60, 12, slider61 == 0 ? "Side" : "near", 4);
-gui_sh_far_show ? ( gui_col(1.00, 0.70, 0.30); gui_txt(gui_spx + 34, gui_spy + 1, 40, 12, "far", 4); );
+gui_col(0.45, 0.75, 1.00);
+gui_txt(gui_spx + 4, gui_spy + 1, 60, 12, slider61 == 0 ? "Side" : slider61 == 1 ? "Left" : "Right", 4);
+gui_sh_far_show ? ( gui_col(1.00, 0.70, 0.30); gui_txt(gui_spx + 36, gui_spy + 1, 40, 12, "other", 4); );
 gui_al = 1;
 
 gui_lastcap = mouse_cap;
