@@ -186,3 +186,43 @@ def test_compensation_toggle_is_smooth_and_keeps_mid():
     y, h = run(SR, x, {1: 0, 10: 1, 11: 0, 12: 1, 13: 0}, ((47 * 512, 15, 0),))
     assert mid_ok(y, x, int(h.read_var("LAT")))
     assert h.read_var("kern_gen") >= 3            # glides over several hops
+
+
+# ---- Panorama Low Cut (Dima 2026-12-14): LR4-shaped magnitude (f/fc)^4/(1+(f/fc)^4) baked into
+# the Panorama kernel (zero phase, no CPU), Off/150/300/500 Hz
+def test_low_cut_off_is_unchanged():
+    x = mono(SR, 1.0)
+    y0, _ = run(SR, x, dict(GPT))
+    y1, _ = run(SR, x, {**GPT, 16: 0})
+    assert np.array_equal(y0, y1)
+
+
+def test_low_cut_removes_bass_side_only():
+    x = noise(3.0)
+    st = {1: 0, 10: 1, 11: -1, 12: 1}
+    y0, h = run(SR, x, st)
+    y1, _ = run(SR, x, {**st, 16: 2})                       # 300 Hz
+    lat = int(h.read_var("LAT"))
+    a = 3 * lat
+    s0 = (y0[0] - y0[1])[a:] / 2
+    s1 = (y1[0] - y1[1])[a:] / 2
+    assert band_db(s1, s0, 20, 60) < -30
+    assert band_db(s1, s0, 290, 310) == pytest.approx(-6.02, abs=0.5)
+    assert band_db(s1, s0, 3000, 8000) == pytest.approx(0, abs=0.05)
+    assert mid_ok(y1, x, lat)
+
+
+def test_low_cut_matches_oracle_with_tilt():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import rcbitside_oracle as O
+    x = mono(SR, 2.0)
+    y, h = run(SR, x, {1: 0, 10: 1, 11: -0.5, 12: 1, 13: 80, 14: 2, 16: 1})
+    lat = int(h.read_var("LAT"))
+    pts = [(20, 25), (400, 60), (2000, 120), (6000, 160), (11000, 180)]
+    ker = O.pan_kernel(SR, pts, "smooth", 0.8, -0.5, 2.0, 150)
+    ref = 2 ** -0.5 * O.side_from_mid(x[0], ker)
+    s = (y[0] - y[1]) / 2
+    a = 3 * lat
+    assert np.max(np.abs(s[a:] - ref[a - lat:len(ref) - lat])) <= 1e-9 * np.max(np.abs(x))

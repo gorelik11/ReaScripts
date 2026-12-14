@@ -21,6 +21,7 @@ slider12:0<0,1,1{Zones,Smooth}>-Panorama Curve
 slider13:100<0,100,1>-Panorama Center (%)
 slider14:0<0,12,0.1>-Panorama Max Tilt (dB, 0 = Off)
 slider15:1<0,1,1{Off,On}>-Panorama Compensation
+slider16:0<0,3,1{Off,150 Hz,300 Hz,500 Hz}>-Panorama Low Cut
 slider21:20<20,20000,1:log>-P1 Freq (Hz)
 slider22:25<-180,180,1>-P1 Angle (deg)
 slider23:400<20,20000,1:log>-P2 Freq (Hz)
@@ -260,6 +261,7 @@ function pan_targets_to_engine() local(i) (
   // Compensation off (A/B): Center 100 % and Max tilt Off, the knobs keep their values
   pe_center = slider15 ? slider13 : 100;
   pe_tilt = slider15 ? slider14 : 0; pe_level = slider11;
+  pe_lc = slider16;
   pe_a3 = pe_a[2];
 );
 
@@ -272,7 +274,7 @@ function pan_targets_to_engine() local(i) (
 // build, so large host blocks only make the motion slower, never steeper.
 function pan_targets_changed() local(i, ch) (
   ch = slider12 != pe_curve || (slider15 ? slider13 : 100) != pe_center || (slider15 ? slider14 : 0) != pe_tilt
-       || (pe_tilt > 0 && slider11 != pe_level);     // the limit depends on Level
+       || (pe_tilt > 0 && slider11 != pe_level) || slider16 != pe_lc;     // the limit depends on Level
   i = 0; loop(5, ch |= slider(21 + 2 * i) != pe_f[i] || slider(22 + 2 * i) != pe_a[i]; i += 1);
   ch;
 );
@@ -300,6 +302,7 @@ function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, 
   // spectral families (pan, ipd): flat single-level branches on purpose
   spec && st == 0 && f == 0 ? ( pan_targets_to_engine(); pan_snapshot(); b_curve = pe_curve; b_center = pe_center / 100; b_moving = 0;
     b_tilt = pe_tilt; b_g = 2 ^ pe_level;
+    b_lc = pe_lc == 1 ? 150 : pe_lc == 2 ? 300 : pe_lc == 3 ? 500 : 0;
     b_tq = (10 ^ (b_tilt / 10) - 1) / (2 * (10 ^ (b_tilt / 10) + 1)); );
   spec && st == 0 && f == 1 ? ( b_tau = slider41; b_fc = slider42; bsig[1] = b_tau; bsig2[1] = b_fc; );
   spec && st == 0 ? memset(BLD, 0, 2 * K);
@@ -319,17 +322,22 @@ function b_stage() local(f, dst, i, i0, i1, kk, fk, ph, sg, a, G, top, c, t, w, 
         // Max tilt: L/R level difference per bin = 10 log(((1+a)^2+b^2)/((1-a)^2+b^2)),
         // a = g x (in-phase), b = g sin.  |a| is clamped to the smaller root of
         // q a^2 - a + q (1 + b^2) = 0 (q from the limit); no root = the limit is never reached.
+        // Low Cut (owner 2026-12-14): LR4 magnitude (f/fc)^4 / (1 + (f/fc)^4), zero phase,
+        // baked into the kernel: no CPU, Side only, mono exact.  Max tilt then sees g * G.
         mg = 1;
-        b_center < 1 || b_tilt > 0 ? (
+        lc_g = 1;
+        b_lc > 0 ? ( lc_r = fk / b_lc; lc_r *= lc_r; lc_r *= lc_r; lc_g = lc_r / (1 + lc_r); );
+        b_center < 1 || b_tilt > 0 || b_lc > 0 ? (
           x = b_center * cos(ph * $pi / 180); mg = sin(ph * $pi / 180);
-          b_tilt > 0 ? (
-            tl_d = 1 - 4 * b_tq * b_tq * (1 + b_g * b_g * mg * mg);
+          b_tilt > 0 && lc_g > 0 ? (
+            tl_gg = b_g * lc_g;
+            tl_d = 1 - 4 * b_tq * b_tq * (1 + tl_gg * tl_gg * mg * mg);
             tl_d > 0 ? (
-              tl_a = (1 - sqrt(tl_d)) / (2 * b_tq) / b_g;
+              tl_a = (1 - sqrt(tl_d)) / (2 * b_tq) / tl_gg;
               x = abs(x) > tl_a ? sign(x) * tl_a : x;
             );
           );
-          ph = atan2(mg, x) * 180 / $pi; mg = sqrt(x * x + mg * mg);
+          ph = atan2(mg, x) * 180 / $pi; mg = sqrt(x * x + mg * mg) * lc_g;
         );
         x = ph - PHE[kk]; x -= 360 * floor((x + 180) / 360);
         b_moving |= !b_jump && abs(x) > 20;

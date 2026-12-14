@@ -231,7 +231,7 @@ def tilt_limit(a, b, max_tilt_db):
     return np.where(d > 0, lim, np.inf)
 
 
-def pan_kernel(sr, points, curve, center=1.0, level_bits=0.0, max_tilt_db=0.0):
+def pan_kernel(sr, points, curve, center=1.0, level_bits=0.0, max_tilt_db=0.0, low_cut_hz=0):
     """Panorama kernel, length K = k_for(sr).
 
     Bins k = 0..K/2, f_k = k sr/K, phi = phase_curve(f_k) (degrees):
@@ -249,13 +249,19 @@ def pan_kernel(sr, points, curve, center=1.0, level_bits=0.0, max_tilt_db=0.0):
     rad = phase_curve(fk, points, curve, sr, K) * (np.pi / 180.0)
     sgn = np.where(k % 2 == 0, 1.0, -1.0)
     re = center * np.cos(rad)
+    G = np.ones_like(fk)
+    if low_cut_hz > 0:                       # Low Cut: LR4 magnitude, zero phase
+        r4 = (fk / low_cut_hz) ** 4
+        G = r4 / (1 + r4)
     if max_tilt_db > 0:                      # Max tilt: clamp the in-phase part per bin
-        g = 2.0 ** level_bits
-        lim = tilt_limit(g * re, g * np.sin(rad), max_tilt_db) / g
+        gg = 2.0 ** level_bits * G
+        with np.errstate(divide="ignore", invalid="ignore"):
+            lim = np.where(gg > 0, tilt_limit(gg * re, gg * np.sin(rad), max_tilt_db) / gg, np.inf)
         re = np.sign(re) * np.minimum(np.abs(re), lim)
-    H = (re + 1j * np.sin(rad)) * sgn if (center != 1 or max_tilt_db > 0) else np.exp(1j * rad) * sgn
-    H[0] = re[0]
-    H[-1] = re[-1] * sgn[-1]
+    plain = center == 1 and max_tilt_db <= 0 and low_cut_hz <= 0
+    H = np.exp(1j * rad) * sgn if plain else G * (re + 1j * np.sin(rad)) * sgn
+    H[0] = G[0] * re[0]
+    H[-1] = G[-1] * re[-1] * sgn[-1]
     return np.fft.irfft(H, K) * blackman_periodic(K)
 
 
