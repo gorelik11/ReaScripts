@@ -120,6 +120,7 @@ płynnie przechodzi przez punkty.
 | **Curve** | Zones albo Smooth. |
 | **Center (%)** | Zmniejsza tylko składnik **„panorama”**, równo we wszystkich częstotliwościach (0–100 %, domyślnie 100). **100 %** = tak, jak mówi mapa; **0 %** = żadnego przechyłu, tylko przestrzeń (wskaźnik BALANCE pokazuje 0). Uwaga: punkty w pobliżu 0°/180° to prawie czysta „panorama”, więc przy 0 % zostaje tam mało szerokości. Mono i procesor się nie zmieniają. |
 | **Max tilt (dB)** | **Ogranicznik składnika „panorama”** w każdej częstotliwości, 0–12 dB (0 = Off). Działa tylko tam, gdzie różnica głośności L/R przekroczyłaby X dB, i sprowadza ją dokładnie do X. Tam, gdzie przechył i tak jest mniejszy, nic nie zmienia — szerokość zostaje maksymalna. |
+| **Low cut** | Off / 150 / 300 / 500 Hz. Usuwa Side Panoramy poniżej tej częstotliwości (łagodne 24 dB/okt, −6 dB na częstotliwości, bez przesunięć fazy) — bas zostaje w mono, bez przechyłu i bez fazowego „rozmycia”. Nie zużywa procesora. Width ma własny Side HP. |
 | **Compensation** | Jeden checkbox, który wyłącza razem Center i Max tilt — do porównania A/B. Off = jakby Center 100 % i Max tilt Off, ale ustawione wartości zostają. Przełączenie jest płynne. Domyślnie On. |
 | **P1…P5 Freq / Angle** | Punkty mapy (częstotliwość 20–20000 Hz, kąt −180…+180°). |
 
@@ -214,7 +215,7 @@ Wskazówka dla cienia głowy: Left albo Right, 1,5–4 kHz, −0,5 bita.
 ## 5. Szybki start dla sprężyny mono
 
 1. Width On, Level −2,5 bita, Delay 15 ms — to już działa.
-2. Jeśli bas ucieka w bok: Side HP 150 albo 300 Hz.
+2. Jeśli bas ucieka w bok: Side HP 150 albo 300 Hz (Width) i Low cut (Panorama).
 3. Dla bardziej „otwartego” obrazu: Panorama On, preset **±90 Air** albo **ChatGPT map**,
    poziom −2,5 bita; obie części się sumują.
 4. Bas w jedną stronę: Low ITD, tryb **Phase**, np. −0,5 ms (lewo).
@@ -233,7 +234,7 @@ Wskazówka dla cienia głowy: Left albo Right, 1,5–4 kHz, −0,5 bita.
 | **Korelacja bliska 0**, dźwięk „pusty” albo „poza głową” | Za wysoki Level. Wróć do −2,5 bita (albo niżej); pamiętaj, że Width i Panorama się sumują. |
 | **Obraz przechyla się** w bok (BALANCE ≠ 0) | Panorama: zmniejsz **Center** albo ustaw **Max tilt** (np. 1–2 dB). Porównaj z Compensation On/Off. |
 | **Jeden kanał wygląda jak półka / filtr dolnoprzepustowy** na wykresie L/R | Skrajny Level z punktami w pobliżu 0°/180°. Użyj Center albo Max tilt, albo zmniejsz Level. |
-| **Bas się przechyla** | Width: Side HP 150 albo 300 Hz. Low ITD: mniejszy Shift. |
+| **Bas się przechyla** | Width: Side HP 150 albo 300 Hz. Panorama: **Low cut** 150 albo 300 Hz. Low ITD: mniejszy Shift. |
 | **Czy w mono wszystko gra?** | Naciśnij **MONO**. Jeśli lampka MONO = ORIGINAL nie świeci, przyczyną jest Low ITD w trybie Time albo Shelf z Mirror Off — okno pisze, która. |
 
 RCBitSide tylko poszerza. Do zwężania materiału, który już jest stereo, służy Freqphaser.

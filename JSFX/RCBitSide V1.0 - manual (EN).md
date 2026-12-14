@@ -118,6 +118,7 @@ glides continuously through the points.
 | **Curve** | Zones or Smooth. |
 | **Center (%)** | Reduces only the **pan** ingredient, equally at all frequencies (0–100 %, default 100). **100 %** = as the map says; **0 %** = no lean at all, only space (the BALANCE meter shows 0). Note: points near 0°/180° are almost pure pan, so at 0 % little width remains there. Mono and CPU are unchanged. |
 | **Max tilt (dB)** | A **limiter on the pan ingredient**, per frequency, 0–12 dB (0 = Off). It touches only the frequencies where the L/R level difference would exceed X dB, and brings them down exactly to X. Where the lean is already smaller it does nothing — the width stays maximal. |
+| **Low cut** | Off / 150 / 300 / 500 Hz. Removes the Panorama Side below the frequency (gentle 24 dB/oct shape, −6 dB at the frequency, no phase shift) — the bass stays mono, without lean and without phasey width. Costs no CPU. Width has its own Side HP. |
 | **Compensation** | One checkbox that switches Center and Max tilt off together, for A/B comparison. Off = as if Center were 100 % and Max tilt Off, but your values are kept. The switch is smooth. Default On. |
 | **P1…P5 Freq / Angle** | The points of the map (frequency 20–20000 Hz, angle −180…+180°). |
 
@@ -213,7 +214,7 @@ Tip for head shadow: Left or Right, 1.5–4 kHz, −0.5 bit.
 ## 5. Quick start for a mono spring
 
 1. Width On, Level −2.5 bit, Delay 15 ms — this already works.
-2. If the bass drifts sideways: Side HP 150 or 300 Hz.
+2. If the bass drifts sideways: Side HP 150 or 300 Hz (Width) and Low cut (Panorama).
 3. For a more "open" picture: Panorama On, preset **±90 Air** or **ChatGPT map**, level −2.5
    bit; the two parts add up.
 4. Bass to one side: Low ITD, **Phase** mode, e.g. −0.5 ms (left).
@@ -232,7 +233,7 @@ Tip for head shadow: Left or Right, 1.5–4 kHz, −0.5 bit.
 | **Correlation near 0**, the sound feels hollow or "outside the head" | Level is too high. Go back towards −2.5 bit (or lower); remember that Width and Panorama add up. |
 | **The picture leans** to one side (BALANCE ≠ 0) | Panorama: lower **Center** or set **Max tilt** (e.g. 1–2 dB). Check with Compensation On/Off. |
 | **One channel looks like a shelf / low-pass** in the L/R view | Extreme Level with points near 0°/180°. Use Center or Max tilt, or a lower Level. |
-| **The bass leans** | Width: Side HP 150 or 300 Hz. Low ITD: smaller Shift. |
+| **The bass leans** | Width: Side HP 150 or 300 Hz. Panorama: **Low cut** 150 or 300 Hz. Low ITD: smaller Shift. |
 | **Does it still work in mono?** | Press **MONO**. If the MONO = ORIGINAL lamp is off, the cause is Low ITD in Time mode or a Shelf with Mirror Off — the window says which. |
 
 RCBitSide only widens. To narrow material that is already stereo, use Freqphaser.
