@@ -657,13 +657,13 @@ slider50 ? spl0 = spl1 = (spl0 + spl1) / 2;
 cnt += 1;
 hop_pos += 1; hop_pos >= K ? hop_pos = 0;
 
-@gfx 900 560
+@gfx 900 700
 // ============================== GUI ==============================
 // Threading rule: this section writes ONLY sliders (sliderN = v; slider_automate(sliderN))
 // and its own gui_* variables / GUI memory (60*32768 ..).  It never writes engine state and
 // never calls an engine function that does; the φ(f) preview below is its own copy of
 // pan_snapshot / pan_phi, computed from the slider values into GUI memory.
-// Layout is drawn in a 900x560 base frame, scaled to the window (and to retina pixels).
+// Layout is drawn in a 900x700 base frame, scaled to the window (and to retina pixels).
 
 function gui_tx(v) ( gui_ox + v * gui_s );
 function gui_ty(v) ( gui_oy + v * gui_s );
@@ -708,6 +708,7 @@ function gui_set(n, v) (
   n == 10 ? ( slider10 = v; slider_automate(slider10); );
   n == 11 ? ( slider11 = v; slider_automate(slider11); );
   n == 12 ? ( slider12 = v; slider_automate(slider12); );
+  n == 13 ? ( slider13 = v; slider_automate(slider13); );
   n == 21 ? ( slider21 = v; slider_automate(slider21); );
   n == 22 ? ( slider22 = v; slider_automate(slider22); );
   n == 23 ? ( slider23 = v; slider_automate(slider23); );
@@ -723,6 +724,13 @@ function gui_set(n, v) (
   n == 42 ? ( slider42 = v; slider_automate(slider42); );
   n == 43 ? ( slider43 = v; slider_automate(slider43); );
   n == 50 ? ( slider50 = v; slider_automate(slider50); );
+  n == 60 ? ( slider60 = v; slider_automate(slider60); );
+  n == 61 ? ( slider61 = v; slider_automate(slider61); );
+  n == 62 ? ( slider62 = v; slider_automate(slider62); );
+  n == 63 ? ( slider63 = v; slider_automate(slider63); );
+  n == 64 ? ( slider64 = v; slider_automate(slider64); );
+  n == 65 ? ( slider65 = v; slider_automate(slider65); );
+  n == 66 ? ( slider66 = v; slider_automate(slider66); );
 );
 // value on the slider grid: inv = steps per unit
 function gui_snapv(v, inv) local(q) ( q = floor(v * inv + 0.5); inv >= 1 ? q / inv : q * (1 / inv); );
@@ -792,6 +800,35 @@ function gui_hs(n, x, y, w, label, vmin, vmax, inv, def, bip) local(v, nv, hot, 
   gui_col(0.86, 0.89, 0.93); gui_circ(kx, y + 23.5, 5, 1);
   gui_col(0.36, 0.64, 0.90); gui_circ(kx, y + 23.5, 5, 0);
 );
+// same widget on a log axis (1 Hz grid); wheel = 1/12 octave
+function gui_hslog(n, x, y, w, label, vmin, vmax, def) local(v, nv, hot, t, kx)
+(
+  v = slider(n);
+  hot = gui_in(x - 6, y, w + 12, 34);
+  gui_press && hot && !gui_claim && gui_alt ? ( gui_claim = 1; def != v ? gui_set(n, def); v = def; );
+  gui_press && hot && !gui_claim ? ( gui_claim = 1; gui_drag = n; );
+  gui_down && gui_drag == n ? (
+    nv = floor(vmin * (vmax / vmin) ^ min(1, max(0, (gui_mx - x) / w)) + 0.5);
+    nv = min(vmax, max(vmin, nv));
+    nv != v ? ( gui_set(n, nv); v = nv; );
+  );
+  gui_wheel != 0 && hot && !gui_wused ? (
+    gui_wused = 1;
+    nv = min(vmax, max(vmin, floor(v * 2 ^ (sign(gui_wheel) / 12) + 0.5)));
+    nv != v ? ( gui_set(n, nv); v = nv; );
+  );
+  gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(x, y, w, 14, label, 4);
+  gfx_setfont(1); gui_col(0.90, 0.92, 0.95); gui_txt(x, y, w, 14, #gui_v, 6);
+  t = log(v / vmin) / log(vmax / vmin);
+  gui_col(0.15, 0.17, 0.21); gui_rect(x, y + 22, w, 3);
+  gui_col(0.36, 0.64, 0.90); gui_rect(x, y + 22, t * w, 3);
+  kx = x + t * w;
+  hot || gui_drag == n ? ( gui_cola(0.36, 0.64, 0.90, 0.25); gui_circ(kx, y + 23.5, 9, 1); );
+  gui_col(0.86, 0.89, 0.93); gui_circ(kx, y + 23.5, 5, 1);
+  gui_col(0.36, 0.64, 0.90); gui_circ(kx, y + 23.5, 5, 0);
+);
+// screen coordinates of a slider track, for tests: gui_wx0, gui_wx1, gui_wy
+function gui_trk(x, y, w) ( gui_wx0 = gui_tx(x); gui_wx1 = gui_tx(x + w); gui_wy = gui_ty(y + 23); );
 function gui_seg(n, val, x, y, w, h, label) local(on, hot) (
   on = slider(n) == val; hot = gui_in(x, y, w, h);
   gui_press && hot && !gui_claim ? ( gui_claim = 1; !on ? gui_set(n, val); on = 1; );
@@ -932,12 +969,13 @@ function gui_glow(x, y, f, hot) (
 // ======================= frame =======================
 !gfx_ext_retina ? gfx_ext_retina = 1;
 gui_frames += 1;
-gui_s = max(0.3, min(gfx_w / 900, gfx_h / 560));
-gui_ox = floor((gfx_w - 900 * gui_s) / 2); gui_oy = floor((gfx_h - 560 * gui_s) / 2);
-gfx_setfont(1, "Arial", max(9, 13 * gui_s));
-gfx_setfont(2, "Arial", max(10, 15 * gui_s), 'b');
-gfx_setfont(3, "Arial", max(8, 11 * gui_s));
-gfx_setfont(4, "Arial", max(12, 19 * gui_s), 'b');
+gui_s = max(0.3, min(gfx_w / 900, gfx_h / 700));
+gui_ox = floor((gfx_w - 900 * gui_s) / 2); gui_oy = floor((gfx_h - 700 * gui_s) / 2);
+// fonts scale with the layout (a fixed floor would make text overlap in small windows)
+gfx_setfont(1, "Arial", max(5, 13 * gui_s));
+gfx_setfont(2, "Arial", max(6, 15 * gui_s), 'b');
+gfx_setfont(3, "Arial", max(5, 11 * gui_s));
+gfx_setfont(4, "Arial", max(7, 19 * gui_s), 'b');
 gfx_clear = -1;
 
 // GUI memory, far above the engine's (< 40*32768)
@@ -1025,9 +1063,9 @@ gui_gpt_x = gui_tx(646 + 58); gui_gpt_y = gui_ty(12 + 13);
 gui_air_x = gui_tx(770 + 56); gui_air_y = gui_ty(12 + 13);
 
 // ---- panels
-gui_panel(16, 50, 240, 494);
-gui_panel(268, 50, 404, 494);
-gui_panel(684, 50, 200, 494);
+gui_panel(16, 50, 240, 502);
+gui_panel(268, 50, 404, 502);
+gui_panel(684, 50, 200, 502);
 
 // ===== 1 Width =====
 gui_head(1, 28, 58, 216, "1   Width");
@@ -1253,13 +1291,24 @@ gui_i = 0; loop(5,
 );
 
 sprintf(#gui_v, "%s%.2f bit", gui_sg(slider11), abs(slider11));
-gui_hs(11, 312, 494, 340, "Level", -12, 0, 20, -2.5, 0);
+gui_hs(11, 312, 494, 140, "Level", -12, 0, 20, -2.5, 0);
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 sprintf(#gui_v, "%s%.2f dB", gui_sg(slider11), abs(slider11) * 6.0206);
-gui_txt(312, 528, 340, 12, #gui_v, 6);
+gui_txt(312, 528, 140, 12, #gui_v, 6);
+// Center: scales the in-phase part of the Panorama Side (the real L/R lean); live balance
+sprintf(#gui_v, "%d %%", slider13);
+gui_hs(13, 476, 494, 176, "Center", 0, 100, 1, 100, 0);
+gui_trk(476, 494, 176); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
+gfx_setfont(3); gui_col(0.40, 0.45, 0.52); gui_txt(476, 528, 120, 12, "removes real L/R lean", 4);
+gui_bi = mt_ll + mt_rr < 0.000000000001;
+gui_bi ? strcpy(#gui_v, "bal \xe2\x80\x94")
+       : abs(m_bal_db) < 0.05 ? strcpy(#gui_v, "bal C 0.0 dB")
+       : sprintf(#gui_v, "bal %s %.1f dB", m_bal_db > 0 ? "L" : "R", abs(m_bal_db));
+!gui_bi && abs(m_bal_db) < 0.05 ? gui_col(0.45, 0.85, 0.60) : gui_col(0.62, 0.76, 0.95);
+gui_txt(560, 528, 92, 12, #gui_v, 6);
 gui_al = 1;
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
-gui_txt(312, 528, 300, 12, "drag point: angle   wheel: frequency   shift+wheel: 1\xc2\xb0", 4);
+gui_txt(282, 88, 380, 12, "drag point: angle   wheel: frequency   shift+wheel: 1\xc2\xb0", 4);
 
 // ===== points list =====
 gui_al = 1;
@@ -1420,5 +1469,129 @@ m_mono_exact == 1 ? gui_txt(696, 492, 176, 14, "(L+R)/2 is the input, delayed", 
                   : gui_txt(696, 492, 176, 14, "Low ITD Time alters the mono sum", 4);
 sprintf(#gui_v, "latency %d samples", LAT);
 gui_txt(696, 524, 176, 12, #gui_v, 4);
+
+// ===== 4 Shelf (mono-safe static high shelf) =====
+// readouts and curve from the sliders only (own copy of the shelf maths, never sh_coef)
+gui_panel(16, 560, 868, 128);
+gui_head(60, 28, 566, 216, "4   Shelf");
+gui_cb60_x = gui_tx(36); gui_cb60_y = gui_ty(566 + 12);
+gfx_set(0.16, 0.18, 0.22, 1); gui_rect(256, 572, 1, 108); gui_rect(642, 572, 1, 108);
+
+// placement
+gui_seg(61, 0, 28, 602, 68, 22, "Side");
+gui_seg(61, 1, 98, 602, 72, 22, "L near");
+gui_seg(61, 2, 172, 602, 72, 22, "R near");
+gui_pl0_x = gui_tx(62); gui_pl1_x = gui_tx(134); gui_pl2_x = gui_tx(208);
+gui_pl0_y = gui_pl1_y = gui_pl2_y = gui_ty(613);
+
+// gain = 2^bits, bits = (macro + micro/100) * ratio; far ear (L/R near) = 2 - 2^bits
+gui_sh_bits = (slider64 + slider65 / 100) * slider66;
+gui_sh_lin = 2 ^ gui_sh_bits;
+gui_sh_db = 20 * log10(gui_sh_lin);
+gui_sh_far_show = slider61 >= 1;
+gui_sh_far = 2 - gui_sh_lin;
+gui_sh_far_ok = gui_sh_far > 0;
+gui_sh_far_db = gui_sh_far_ok ? 20 * log10(gui_sh_far) : -150;
+gfx_setfont(3); gui_col(0.42, 0.62, 0.50);
+gui_txt(28, 630, 216, 13, slider61 == 0 ? "Side shelf \xc2\xb7 mono exact"
+                                        : "near ear shelf, far ear mirror \xc2\xb7 mono exact", 4);
+gfx_setfont(1); gui_col(0.90, 0.92, 0.95);
+sprintf(#gui_v, "%s%.2f bit   %s%.2f dB", gui_sg(gui_sh_bits), abs(gui_sh_bits), gui_sg(gui_sh_db), abs(gui_sh_db));
+gui_txt(28, 646, 216, 16, #gui_v, 4);
+gui_sh_far_show ? (
+  gfx_setfont(3);
+  gui_sh_far_ok ? (
+    gui_col(0.62, 0.67, 0.74);
+    sprintf(#gui_v, "far ear  %s%.2f dB", gui_sg(gui_sh_far_db), abs(gui_sh_far_db));
+  ) : (
+    gui_col(1.00, 0.70, 0.30);
+    gui_sh_far == 0 ? strcpy(#gui_v, "far ear  \xe2\x88\x92\xe2\x88\x9e dB (silent highs)")
+                    : sprintf(#gui_v, "far ear  inv  %.2f dB", 20 * log10(-gui_sh_far));
+  );
+  gui_txt(28, 665, 216, 13, #gui_v, 4);
+);
+
+// sliders
+gui_fmt_hz(slider62); strcpy(#gui_v, #gui_f);
+gui_hslog(62, 268, 568, 170, "Freq", 500, 16000, 3000);
+gui_trk(268, 568, 170); gui_shf_x0 = gui_wx0; gui_shf_x1 = gui_wx1; gui_shf_y = gui_wy;
+sprintf(#gui_v, "%.2f", slider63);
+gui_hs(63, 462, 568, 170, "Q", 0.1, 2, 100, 0.707, 0);
+gui_trk(462, 568, 170); gui_s63_x0 = gui_wx0; gui_s63_x1 = gui_wx1; gui_s63_y = gui_wy;
+sprintf(#gui_v, "%s%d bit", gui_sg(slider64), abs(slider64));
+gui_hs(64, 268, 620, 104, "Macro", -4, 4, 1, 0, 1);
+gui_trk(268, 620, 104); gui_s64_x0 = gui_wx0; gui_s64_x1 = gui_wx1; gui_s64_y = gui_wy;
+sprintf(#gui_v, "%s%.1f %%", gui_sg(slider65), abs(slider65));
+gui_hs(65, 391, 620, 110, "Micro", -100, 100, 1, 0, 1);
+gui_trk(391, 620, 110); gui_s65_x0 = gui_wx0; gui_s65_x1 = gui_wx1; gui_s65_y = gui_wy;
+sprintf(#gui_v, "\xc3\x97%.2f", slider66);
+gui_hs(66, 520, 620, 112, "Ratio", 0, 3, 20, 1, 0);
+gui_trk(520, 620, 112); gui_s66_x0 = gui_wx0; gui_s66_x1 = gui_wx1; gui_s66_y = gui_wy;
+gfx_setfont(3); gui_col(0.36, 0.40, 0.47);
+gui_txt(268, 664, 364, 13, "gain = 2^((macro + micro/100) \xc3\x97 ratio)    alt+click: default", 4);
+
+// response: Nova's TPT-SVF high shelf, |H| at f (near) or |2 - H| (far), in dB
+function gui_sh_resp(f, far) local(aa, gg, tt, kq, q0, q1, q2, dr, di, nr, ni, mg) (
+  aa = sqrt(2 ^ gui_sh_bits);
+  gg = tan($pi * min(slider62, 0.45 * srate) / srate) * sqrt(aa); kq = 1 / slider63;
+  q0 = aa * aa; q1 = kq * (1 - aa) * aa; q2 = 1 - aa * aa;
+  tt = tan($pi * min(f, 0.499 * srate) / srate);
+  dr = gg * gg - tt * tt; di = kq * gg * tt;
+  nr = q0 * dr + q2 * gg * gg; ni = q0 * di + q1 * gg * tt;
+  far ? ( nr = 2 * dr - nr; ni = 2 * di - ni; );
+  mg = sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+  mg > 0.00000001 ? 20 * log10(mg) : -160;
+);
+gui_shn = gui_m + 400; gui_shfr = gui_m + 600; gui_shn_n = 121;
+gui_shk_b != gui_sh_bits || gui_shk_f != slider62 || gui_shk_q != slider63 || gui_shk_sr != srate ? (
+  gui_shk_b = gui_sh_bits; gui_shk_f = slider62; gui_shk_q = slider63; gui_shk_sr = srate;
+  gui_i = 0; loop(gui_shn_n,
+    gui_f = 20 * 1000 ^ (gui_i / (gui_shn_n - 1));
+    gui_shn[gui_i] = gui_sh_resp(gui_f, 0);
+    gui_shfr[gui_i] = gui_sh_resp(gui_f, 1);
+    gui_i += 1;
+  );
+);
+gui_spx = 682; gui_spy = 574; gui_spw = 184; gui_sph = 82;
+gui_sr_db = min(96, max(6, 6 * ceil(abs(gui_sh_db) / 6 - 0.0001)));
+gui_al_s = gui_al; gui_al = 1;
+gfx_set(0.050, 0.059, 0.072, 1); gui_rect(652, 568, 222, 112);
+gfx_set(0.15, 0.17, 0.22, 1); gui_frame(652, 568, 222, 112);
+gui_i = 0; loop(9,
+  gui_f = (gui_i % 3 == 0 ? 1 : gui_i % 3 == 1 ? 2 : 5) * 10 ^ (1 + floor(gui_i / 3));
+  gui_x = gui_spx + log(gui_f / 20) / log(1000) * gui_spw;
+  gui_i % 3 == 0 ? gui_col(0.17, 0.19, 0.23) : gui_col(0.11, 0.13, 0.16);
+  gui_line(gui_x, gui_spy, gui_x, gui_spy + gui_sph);
+  gui_i += 1;
+);
+gui_col(0.22, 0.25, 0.30); gui_line(gui_spx, gui_spy + gui_sph / 2, gui_spx + gui_spw, gui_spy + gui_sph / 2);
+gui_x = gui_spx + log(slider62 / 20) / log(1000) * gui_spw;
+gui_cola(0.36, 0.64, 0.90, 0.35); gui_line(gui_x, gui_spy, gui_x, gui_spy + gui_sph);
+gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+sprintf(#gui_v, "+%d", gui_sr_db); gui_txt(652, gui_spy - 4, 26, 12, #gui_v, 6);
+gui_txt(652, gui_spy + gui_sph / 2 - 6, 26, 12, "0", 6);
+sprintf(#gui_v, "\xe2\x88\x92%d", gui_sr_db); gui_txt(652, gui_spy + gui_sph - 8, 26, 12, #gui_v, 6);
+gui_txt(gui_spx + log(5) / log(1000) * gui_spw - 20, gui_spy + gui_sph + 2, 40, 12, "100", 5);
+gui_txt(gui_spx + log(50) / log(1000) * gui_spw - 20, gui_spy + gui_sph + 2, 40, 12, "1k", 5);
+gui_txt(gui_spx + log(500) / log(1000) * gui_spw - 20, gui_spy + gui_sph + 2, 40, 12, "10k", 5);
+gui_al = gui_al_s;
+// curves: far (amber) under near (blue)
+gui_j = gui_sh_far_show ? 1 : 0;
+while (gui_j >= 0 ? (
+  gui_c = gui_j ? gui_shfr : gui_shn;
+  gui_j ? gui_col(1.00, 0.70, 0.30) : gui_col(0.45, 0.75, 1.00);
+  gui_i = 1; loop(gui_shn_n - 1,
+    gui_y = gui_spy + gui_sph / 2 - min(gui_sr_db, max(-gui_sr_db, gui_c[gui_i - 1])) / gui_sr_db * gui_sph / 2;
+    gui_y2 = gui_spy + gui_sph / 2 - min(gui_sr_db, max(-gui_sr_db, gui_c[gui_i])) / gui_sr_db * gui_sph / 2;
+    gui_x = gui_spx + (gui_i - 1) / (gui_shn_n - 1) * gui_spw;
+    gui_x2 = gui_spx + gui_i / (gui_shn_n - 1) * gui_spw;
+    gui_line(gui_x, gui_y, gui_x2, gui_y2); gui_line(gui_x, gui_y + 0.8, gui_x2, gui_y2 + 0.8);
+    gui_i += 1;
+  );
+  gui_j -= 1; 1; ) : 0);
+gfx_setfont(3);
+gui_col(0.45, 0.75, 1.00); gui_txt(gui_spx + 4, gui_spy + 1, 60, 12, slider61 == 0 ? "Side" : "near", 4);
+gui_sh_far_show ? ( gui_col(1.00, 0.70, 0.30); gui_txt(gui_spx + 34, gui_spy + 1, 40, 12, "far", 4); );
+gui_al = 1;
 
 gui_lastcap = mouse_cap;

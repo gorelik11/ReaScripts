@@ -344,3 +344,110 @@ def test_every_parameter_has_a_gui_writer():
     assert 50 in nums
     for n in nums:
         assert f"slider{n} = v; slider_automate(slider{n})" in gfx, n
+
+
+# ---- Panorama Center and Shelf (slider13, slider60..66)
+
+def _hs_drag(h, x0, x1, y, frac):
+    """Press on the track's left end, drag to `frac` of its width, release."""
+    h.gfx_frame(x0 + 1, y, 0); h.gfx_frame(x0 + 1, y, 1)
+    x = round(x0 + frac * (x1 - x0))
+    h.gfx_frame(x, y, 1); h.gfx_frame(x, y, 0)
+
+
+def test_center_slider_writes_slider13():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    _hs_drag(h, var(h, "gui_cen_x0"), var(h, "gui_cen_x1"), var(h, "gui_cen_y"), 0.25)
+    v = h.read_var("slider13")
+    assert abs(v - 25) <= 1 and v == round(v)
+    assert 13 in h.automations()
+
+
+def test_shelf_checkbox_and_placement():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    h.click(var(h, "gui_cb60_x"), var(h, "gui_cb60_y"))
+    assert h.read_var("slider60") == 1 and 60 in h.automations()
+    for val in (1, 2, 0):
+        h.click(var(h, f"gui_pl{val}_x"), var(h, f"gui_pl{val}_y"))
+        assert h.read_var("slider61") == val
+    assert 61 in h.automations()
+
+
+def test_shelf_freq_slider_is_log():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    _hs_drag(h, var(h, "gui_shf_x0"), var(h, "gui_shf_x1"), var(h, "gui_shf_y"), 0.5)
+    f = h.read_var("slider62")
+    assert f == round(f) and abs(math.log(f / math.sqrt(500 * 16000))) < 0.05
+    assert 62 in h.automations()
+    x, y = var(h, "gui_shf_x0"), var(h, "gui_shf_y")
+    h.gfx_frame(x + 20, y, 0, wheel=1.0)                   # wheel: 1/12 octave up
+    assert h.read_var("slider62") == round(f * 2 ** (1 / 12))
+
+
+@pytest.mark.parametrize("n,frac,lo,hi", [(63, 0.5, 0.1, 2), (64, 0.75, -4, 4),
+                                          (65, 0.25, -100, 100), (66, 0.5, 0, 3)])
+def test_shelf_linear_sliders(n, frac, lo, hi):
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    _hs_drag(h, var(h, f"gui_s{n}_x0"), var(h, f"gui_s{n}_x1"), var(h, f"gui_s{n}_y"), frac)
+    v = h.read_var(f"slider{n}")
+    assert abs(v - (lo + frac * (hi - lo))) <= 0.02 * (hi - lo)
+    assert n in h.automations()
+
+
+@pytest.mark.parametrize("pl,macro,micro,ratio", [(0, -2, 0, 0.5), (1, 0, 50, 1), (2, 1, 0, 1), (1, 2, -25, 2)])
+def test_shelf_gain_readout(pl, macro, micro, ratio):
+    h = host()
+    for n, v in ((60, 1), (61, pl), (64, macro), (65, micro), (66, ratio)):
+        h.host_slider(n, v)
+    h.gfx_open(900, 560)
+    bits = (macro + micro / 100) * ratio
+    assert abs(var(h, "gui_sh_bits") - bits) < 1e-12
+    assert abs(var(h, "gui_sh_db") - 20 * math.log10(2 ** bits)) < 1e-9
+    far = 2 - 2 ** bits
+    if pl == 0:
+        assert var(h, "gui_sh_far_show") == 0
+    else:
+        assert var(h, "gui_sh_far_show") == 1
+        assert var(h, "gui_sh_far_ok") == (1 if far > 0 else 0)
+        if far > 0:
+            assert abs(var(h, "gui_sh_far_db") - 20 * math.log10(far)) < 1e-9
+
+
+def _amp(y, f, sec):
+    n = np.arange(y.shape[0]) / SR
+    A = np.vstack([np.sin(2 * np.pi * f * n), np.cos(2 * np.pi * f * n)]).T
+    c, *_ = np.linalg.lstsq(A[-int(sec * SR):], y[-int(sec * SR):], rcond=None)
+    return math.hypot(*c)
+
+
+@pytest.mark.parametrize("pl", [0, 1])
+def test_shelf_curve_matches_plugin(pl):
+    """The GUI's shelf curve (near and far, dB) equals the plugin's measured response."""
+    settings = {1: 0, 60: 1, 61: pl, 62: 2500, 63: 0.9, 64: -2 if pl == 0 else 0,
+                65: 0 if pl == 0 else 50, 66: 0.5 if pl == 0 else 1}
+    g = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
+    for n, v in settings.items():
+        g.host_slider(n, v)
+    g.gfx_open(900, 560)
+    n = int(var(g, "gui_shn_n"))
+    near = g.read_mem(int(var(g, "gui_shn")), n)
+    far = g.read_mem(int(var(g, "gui_shfr")), n)
+    for i in (int(n * 0.3), int(n * 0.6), int(n * 0.75), int(n * 0.9)):
+        f = 20 * 1000 ** (i / (n - 1))
+        t = np.arange(int(1.5 * SR)) / SR
+        x = 0.3 * np.sin(2 * np.pi * f * t)
+        inp = np.vstack([x, -x]) if pl == 0 else np.vstack([x, x])
+        y, _ = R.run(SR, inp, settings)
+        if pl == 0:
+            assert abs(20 * math.log10(_amp((y[0] - y[1]) / 2, f, 0.5) / 0.3) - near[i]) < 0.02, f
+        else:
+            assert abs(20 * math.log10(_amp(y[0], f, 0.5) / 0.3) - near[i]) < 0.02, f
+            assert abs(20 * math.log10(_amp(y[1], f, 0.5) / 0.3) - far[i]) < 0.02, f
