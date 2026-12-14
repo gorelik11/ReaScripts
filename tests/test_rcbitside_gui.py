@@ -605,3 +605,42 @@ def test_compensation_frame_separate_from_level(size):
     # the frame stays above the Shelf panel and inside the window
     assert fy + fh < var(h, "gui_cb60_y") and fy + fh <= size[1]
     assert not [m for m in h._msgs if "error" in m.lower()]
+
+
+# ---- Panorama Low Cut (slider16): LR4 magnitude G(f) on the Panorama Side
+
+def test_low_cut_buttons():
+    h = host(900, 740)
+    h.gfx_frame(-1, -1)
+    h.automations()
+    for val in (2, 1, 3, 0):
+        h.click(var(h, f"gui_lc{val}_x"), var(h, f"gui_lc{val}_y"))
+        assert h.read_var("slider16") == val
+    assert 16 in h.automations()
+    # Low cut belongs to the Side amount (Level), not to the Compensation frame
+    assert var(h, "gui_lc3_x") < var(h, "gui_cmp_x")
+
+
+@pytest.mark.parametrize("lc,level,center,tilt", [(1, 0, 100, 0), (2, -1, 70, 3), (3, 0, 100, 1.5), (2, 0, 100, 3)])
+@pytest.mark.parametrize("size", [(900, 740), (900, 716), (600, 400)])
+def test_lr_curves_with_low_cut(lc, level, center, tilt, size):
+    fc = (0, 150, 300, 500)[lc]
+    gl, gr, h = _lr_arrays({10: 1, 11: level, 13: center, 14: tilt, 15: 1, 16: lc}, size)
+    n = gl.size
+    f = 20 * 1000 ** (np.arange(n) / (n - 1))
+    ph = O.phase_curve(f, list(zip(FREQS, CHATGPT)), "zones", SR, R.k_for(SR))
+    r4 = (f / fc) ** 4
+    G = r4 / (1 + r4)
+    gg = 2.0 ** level * G
+    a = gg * center / 100 * np.cos(np.radians(ph))
+    b = gg * np.sin(np.radians(ph))
+    if tilt > 0:
+        lim = O.tilt_limit(a, b, tilt)
+        a = np.clip(a, -lim, lim)
+    rl = 10 * np.log10(np.maximum((1 + a) ** 2 + b ** 2, 1e-16))
+    rr = 10 * np.log10(np.maximum((1 - a) ** 2 + b ** 2, 1e-16))
+    assert np.max(np.abs(gl - rl)) < 1e-6 and np.max(np.abs(gr - rr)) < 1e-6
+    if tilt > 0:
+        assert np.max(np.abs(gl - gr)) <= tilt + 1e-9
+    if fc >= 300:
+        assert abs(gl[0]) < 0.01 and abs(gr[0]) < 0.01          # 20 Hz: Side cut, both ~0 dB
