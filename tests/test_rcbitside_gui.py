@@ -1,0 +1,229 @@
+"""RCBitSide @gfx: drawing, point drag, header checkboxes, presets, wheel.
+
+Threading rule under test: @gfx writes only sliders (slider_automate) and GUI-owned state;
+engine memory and variables change only when audio is processed."""
+import math
+
+import numpy as np
+import pytest
+
+import rcbitside_ysfx as R
+from rcbitside_ysfx import PLUGIN, needs_ysfx
+
+pytestmark = needs_ysfx
+
+SR = 48000
+BLOCK = 512
+FREQS = [20, 400, 2000, 6000, 11000]
+CHATGPT = [25, 60, 120, 160, 180]
+AIR = [90, -90, 90, -90, 90]
+KERN = (15 * 32768, 3 * 32768)            # family 0 (pan) kernel slots
+
+
+def host(w=900, h=560):
+    hst = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
+    hst.play()
+    hst.gfx_open(w, h)
+    return hst
+
+
+def var(h, name):
+    return h.read_var(name)
+
+
+def blocks(h, n, seed=3):
+    rng = np.random.default_rng(seed)
+    for _ in range(n):
+        m = rng.standard_normal(BLOCK) * 0.1
+        h.process(np.vstack([m, m]))
+
+
+def arc_xy(h, ang):
+    cx, cy, r = var(h, "gui_arc_cx"), var(h, "gui_arc_cy"), var(h, "gui_arc_r")
+    a = math.radians(ang)
+    return cx - r * math.cos(a), cy - r * math.sin(a)
+
+
+def astep(a, b):
+    r = b - a
+    return r if abs(r) <= 180 else r - 360 * math.copysign(1, r)
+
+
+@pytest.mark.parametrize("size", [(900, 560), (600, 400), (1400, 900)])
+def test_gfx_draws(size):
+    h = host(*size)
+    for x, y in ((-1, -1), (size[0] // 2, size[1] // 2), (10, 10)):
+        h.gfx_frame(x, y)
+    assert var(h, "gui_frames") >= 3
+    px = np.frombuffer(h._pixels, dtype=np.uint8)
+    assert px.any()
+    assert not [m for m in h._msgs if "error" in m.lower()]
+    # every point is inside the window
+    for i in range(1, 6):
+        assert 0 <= var(h, f"gui_px{i}") < size[0]
+        assert 0 <= var(h, f"gui_py{i}") < size[1]
+
+
+def test_drag_point_moves_sound():
+    h = host()
+    blocks(h, 1)
+    h.gfx_frame(-1, -1)
+    h.automations()                                   # clear
+    px, py = var(h, "gui_px3"), var(h, "gui_py3")
+    ex, ey = arc_xy(h, 120)
+    assert abs(px - ex) <= 1 and abs(py - ey) <= 1
+    kern0 = h.read_mem(*KERN)
+    pe0, kg0 = var(h, "pe_a3"), var(h, "kern_gen")
+
+    h.gfx_frame(px, py, 0)
+    h.gfx_frame(px, py, 1)
+    assert h.read_var("slider26") == 120              # a press alone changes nothing
+    for a in (116, 110, 104, 98, 93, 90):
+        x, y = arc_xy(h, a)
+        h.gfx_frame(round(x), round(y), 1)
+        assert abs(h.read_var("slider26") - a) <= 1, a
+        assert h.read_var("slider26") == round(h.read_var("slider26"))
+        # @gfx never touches the engine
+        assert np.array_equal(h.read_mem(*KERN), kern0)
+        assert var(h, "pe_a3") == pe0 and var(h, "kern_gen") == kg0
+    h.gfx_frame(round(x), round(y), 0)
+    assert abs(h.read_var("slider26") - 90) <= 2
+    assert 26 in h.automations()
+    target = h.read_var("slider26")
+
+    seen = [var(h, "pe_a3")]
+    for _ in range(4 * 12):                           # 12 hops of K = 2048
+        blocks(h, 1)
+        seen.append(var(h, "pe_a3"))
+    steps = [abs(astep(a, b)) for a, b in zip(seen, seen[1:])]
+    assert max(steps) <= 20
+    assert seen[-1] == target
+    assert var(h, "kern_gen") > kg0
+
+
+@pytest.mark.parametrize("n,name", [(1, "gui_cb1"), (10, "gui_cb10"), (40, "gui_cb40")])
+def test_section_checkbox_toggles(n, name):
+    h = host()
+    x, y = var(h, name + "_x"), var(h, name + "_y")
+    v0 = h.read_var(f"slider{n}")
+    h.automations()
+    h.click(x, y)
+    assert h.read_var(f"slider{n}") == 1 - v0
+    assert n in h.automations()
+    h.click(x, y)
+    assert h.read_var(f"slider{n}") == v0
+
+
+def test_preset_button():
+    h = host()
+    blocks(h, 1)
+    h.gfx_frame(-1, -1)
+    h.automations()
+    kg0 = var(h, "kern_gen")
+    old = [h.read_var(f"slider{22 + 2 * i}") for i in range(5)]
+    h.click(var(h, "gui_air_x"), var(h, "gui_air_y"))
+    for i in range(5):
+        assert h.read_var(f"slider{21 + 2 * i}") == FREQS[i]
+        assert h.read_var(f"slider{22 + 2 * i}") == AIR[i]
+    assert h.read_var("slider12") == 0
+    auto = h.automations()
+    assert set(range(21, 31)) | {12} <= auto
+    hops = math.ceil(max(abs(astep(a, b)) for a, b in zip(old, AIR)) / 20)
+    blocks(h, 4 * (hops + 4))
+    pe_a = h.read_mem(int(var(h, "pe_a")), 5)
+    assert list(pe_a) == AIR
+    assert var(h, "kern_gen") - kg0 == hops
+
+    h.click(var(h, "gui_gpt_x"), var(h, "gui_gpt_y"))
+    for i in range(5):
+        assert h.read_var(f"slider{21 + 2 * i}") == FREQS[i]
+        assert h.read_var(f"slider{22 + 2 * i}") == CHATGPT[i]
+
+
+def test_wheel_changes_freq():
+    h = host()
+    x, y = var(h, "gui_px2"), var(h, "gui_py2")
+    h.automations()
+    h.gfx_frame(x, y, 0, wheel=1.0)
+    f = h.read_var("slider23")
+    assert f == round(400 * 2 ** (1 / 12))
+    assert 23 in h.automations()
+    h.gfx_frame(x, y, 0, wheel=-1.0)
+    h.gfx_frame(x, y, 0, wheel=-1.0)
+    assert h.read_var("slider23") == round(f * 2 ** (-2 / 12))
+    assert h.read_var("slider24") == 60
+
+
+def test_slider_widget_on_grid():
+    """Width level drag lands exactly on the 0.05-bit grid."""
+    h = host()
+    x0, x1, y = var(h, "gui_lvl_x0"), var(h, "gui_lvl_x1"), var(h, "gui_lvl_y")
+    h.gfx_frame(x0 + 3, y, 0)
+    h.gfx_frame(x0 + 3, y, 1)
+    for x in np.linspace(x0 + 3, x0 + 0.37 * (x1 - x0), 7):
+        h.gfx_frame(round(x), y, 1)
+        v = h.read_var("slider2")
+        assert v == round(v * 20) / 20 and -12 <= v <= 0
+    h.gfx_frame(round(x), y, 0)
+    assert 2 in h.automations()
+
+
+def test_rpl_presets():
+    """RCBitSide V1.0.rpl, read by ysfx's own REAPER preset-library parser."""
+    import ctypes as C
+    from tools.curve_probe import host as H
+    L = H._L()
+    L.ysfx_load_bank.argtypes, L.ysfx_load_bank.restype = [C.c_char_p], C.c_void_p
+    L.ysfx_bank_free.argtypes = [C.c_void_p]
+
+    class Preset(C.Structure):
+        _fields_ = [("name", C.c_char_p), ("blob_name", C.c_char_p), ("state", C.POINTER(H._State))]
+
+    class Bank(C.Structure):
+        _fields_ = [("name", C.c_char_p), ("presets", C.POINTER(Preset)), ("preset_count", C.c_uint32)]
+
+    rpl = PLUGIN.parent / (PLUGIN.name + ".rpl")
+    p = L.ysfx_load_bank(str(rpl).encode())
+    assert p
+    try:
+        b = C.cast(p, C.POINTER(Bank)).contents
+        got = {}
+        for k in range(b.preset_count):
+            pr = b.presets[k]
+            st = pr.state.contents
+            got[pr.name.decode()] = {st.sliders[i].index + 1: st.sliders[i].value
+                                     for i in range(st.slider_count)}
+    finally:
+        L.ysfx_bank_free(p)
+    assert set(got) == {"ChatGPT map", "±90 Air"}
+    for name, angles in (("ChatGPT map", CHATGPT), ("±90 Air", AIR)):
+        s = got[name]
+        assert s[10] == 1 and s[12] == 0 and s[1] == 1 and s[2] == -2.5 and s[40] == 0
+        for i in range(5):
+            assert s[21 + 2 * i] == FREQS[i] and s[22 + 2 * i] == angles[i]
+
+
+@pytest.mark.parametrize("curve", [0, 1])
+@pytest.mark.parametrize("angles", [CHATGPT, AIR, [-170, 100, 30, -45, 170]])
+def test_gui_curve_matches_oracle(curve, angles):
+    """The φ(f) preview (GUI's own copy of the curve maths) equals the oracle's curve."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import rcbitside_oracle as O
+    h = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
+    freqs = [6000, 20, 2000, 400, 11000]                  # unsorted on purpose
+    for i in range(5):
+        h.host_slider(21 + 2 * i, freqs[i])
+        h.host_slider(22 + 2 * i, angles[i])
+    h.host_slider(12, curve)
+    h.gfx_open(900, 560)
+    n = int(var(h, "gui_cn"))
+    got = h.read_mem(int(var(h, "gui_cv")), n)
+    f = 20 * 1000 ** (np.arange(n) / (n - 1))
+    ref = O.phase_curve(f, list(zip(freqs, angles)), "zones" if curve == 0 else "smooth",
+                        SR, R.k_for(SR))
+    ref = ref - 360 * np.ceil((ref - 180) / 360)
+    d = np.abs(got - ref)
+    d = np.minimum(d, 360 - d)
+    assert d.max() < 1e-6
