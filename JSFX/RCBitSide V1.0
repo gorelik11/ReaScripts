@@ -733,6 +733,7 @@ function gui_set(n, v) (
   n == 12 ? ( slider12 = v; slider_automate(slider12); );
   n == 13 ? ( slider13 = v; slider_automate(slider13); );
   n == 14 ? ( slider14 = v; slider_automate(slider14); );
+  n == 15 ? ( slider15 = v; slider_automate(slider15); );
   n == 21 ? ( slider21 = v; slider_automate(slider21); );
   n == 22 ? ( slider22 = v; slider_automate(slider22); );
   n == 23 ? ( slider23 = v; slider_automate(slider23); );
@@ -1296,10 +1297,13 @@ gui_curve_update();
 // b = g sin(phi); L = 10 log((1+a)^2 + b^2), R = 10 log((1-a)^2 + b^2)
 gui_lrl = gui_m + 800; gui_lrr = gui_m + 1100;
 gui_lg = 2 ^ slider11;
-gui_ltq = slider14 > 0 ? (10 ^ (slider14 / 10) - 1) / (2 * (10 ^ (slider14 / 10) + 1)) : 0;
+// effective values: Compensation off = Center 100 %, Max tilt Off (the sliders keep theirs)
+gui_eff_c = slider15 ? slider13 / 100 : 1;
+gui_eff_tilt = slider15 ? slider14 : 0;
+gui_ltq = gui_eff_tilt > 0 ? (10 ^ (gui_eff_tilt / 10) - 1) / (2 * (10 ^ (gui_eff_tilt / 10) + 1)) : 0;
 gui_i = 0; loop(gui_cn,
   gui_a = gui_cv[gui_i] * $pi / 180;
-  gui_la = gui_lg * slider13 / 100 * cos(gui_a); gui_lb = gui_lg * sin(gui_a);
+  gui_la = gui_lg * gui_eff_c * cos(gui_a); gui_lb = gui_lg * sin(gui_a);
   gui_ltq > 0 ? (
     gui_ld = 1 - 4 * gui_ltq * gui_ltq * (1 + gui_lb * gui_lb);
     gui_lim = gui_ld > 0 ? (1 - sqrt(gui_ld)) / (2 * gui_ltq) : 1000000;
@@ -1340,7 +1344,7 @@ gui_txt(gui_plx + gui_plw - 60, gui_ply + gui_plh + 3, 60, 12, "Hz", 6);
   );
 ) : (
   // Max tilt band: |L - R| <= X around the mean of L and R
-  slider14 > 0 ? (
+  gui_eff_tilt > 0 ? (
     // one rectangle per screen pixel column (no overlaps, no gaps)
     gui_cola(0.62, 0.76, 0.95, 0.13);
     gui_x = floor(gui_tx(gui_plx)); gui_x2 = floor(gui_tx(gui_plx + gui_plw));
@@ -1348,7 +1352,7 @@ gui_txt(gui_plx + gui_plw - 60, gui_ply + gui_plh + 3, 60, 12, "Hz", 6);
       gui_u = (gui_x - gui_tx(gui_plx)) / (gui_plw * gui_s) * (gui_cn - 1);
       gui_i = min(gui_cn - 2, max(0, floor(gui_u))); gui_u -= gui_i;
       gui_y = ((1 - gui_u) * (gui_lrl[gui_i] + gui_lrr[gui_i]) + gui_u * (gui_lrl[gui_i + 1] + gui_lrr[gui_i + 1])) / 2;
-      gui_y2 = gui_ty(gui_dby(gui_y - slider14 / 2)); gui_y = gui_ty(gui_dby(gui_y + slider14 / 2));
+      gui_y2 = gui_ty(gui_dby(gui_y - gui_eff_tilt / 2)); gui_y = gui_ty(gui_dby(gui_y + gui_eff_tilt / 2));
       gfx_rect(gui_x, floor(gui_y), 1, floor(gui_y2) - floor(gui_y), 1);
       gui_x += 1; 1; ) : 0);
   );
@@ -1379,16 +1383,33 @@ gui_hs(11, 282, 494, 112, "Level", -12, 0, 20, -2.5, 0);
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 sprintf(#gui_v, "%s%.2f dB", gui_sg(slider11), abs(slider11) * 6.0206);
 gui_txt(282, 528, 112, 12, #gui_v, 6);
+// Compensation (slider15) groups Center + Max tilt: off = both inactive (greyed, values
+// kept and still editable, for A/B)
+gui_cmp_on = slider15 > 0.5;
+gui_hot_c = gui_in(410, 526, 118, 14);
+gui_press && gui_hot_c && !gui_claim ? ( gui_claim = 1; gui_set(15, gui_cmp_on ? 0 : 1); gui_cmp_on = !gui_cmp_on; );
+gui_cmp_on ? (
+  gui_col(0.36, 0.64, 0.90); gui_rect(412, 528, 10, 10);
+  gui_col(0.05, 0.07, 0.09);
+  gui_line(414.3, 533, 416.4, 535.4); gui_line(416.4, 535.4, 419.8, 530.3);
+  gui_line(414.3, 533.6, 416.4, 536); gui_line(416.4, 536, 419.8, 530.9);
+) : ( gui_hot_c ? gui_col(0.45, 0.50, 0.58) : gui_col(0.30, 0.34, 0.40); gui_frame(412, 528, 10, 10); );
+gfx_setfont(3); gui_cmp_on ? gui_col(0.86, 0.89, 0.93) : gui_col(0.55, 0.60, 0.67);
+gui_txt(427, 526, 100, 14, "Compensation", 4);
+gui_cmp_x = gui_tx(440); gui_cmp_y = gui_ty(533);
+gui_al_cp = gui_al; !gui_cmp_on ? gui_al *= 0.4;
 // Center: scales the in-phase part of the Panorama Side (the real L/R lean)
 sprintf(#gui_v, "%d %%", slider13);
 gui_hs(13, 412, 494, 112, "Center", 0, 100, 1, 100, 0);
 gui_trk(412, 494, 112); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
-gfx_setfont(3); gui_col(0.40, 0.45, 0.52); gui_txt(412, 528, 112, 12, "removes real L/R lean", 4);
 // Max tilt: per bin |L - R| <= X dB (0 = Off); live balance under it
 gui_mt_on = slider14 > 0;
 gui_mt_on ? sprintf(#gui_v, "\xc2\xb1%.1f dB", slider14) : strcpy(#gui_v, "Off");
 gui_hs(14, 542, 494, 112, "Max tilt", 0, 12, 10, 0, 0);
 gui_trk(542, 494, 112); gui_mt_x0 = gui_wx0; gui_mt_x1 = gui_wx1; gui_mt_y = gui_wy;
+gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+gui_txt(412, 540, 242, 12, gui_cmp_on ? "Center / Max tilt remove the real L/R lean" : "inactive: Center 100 %, Max tilt Off", 4);
+gui_al = gui_al_cp;
 gui_bi = mt_ll + mt_rr < 0.000000000001;
 gui_bi ? strcpy(#gui_v, "bal \xe2\x80\x94")
        : abs(m_bal_db) < 0.05 ? strcpy(#gui_v, "bal C 0.0 dB")

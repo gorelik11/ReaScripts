@@ -546,3 +546,42 @@ def test_lr_curves_match_formula(level, center, tilt, size):
     if tilt > 0:
         assert np.max(np.abs(gl - gr)) <= tilt + 1e-9
     assert not [m for m in h._msgs if "error" in m.lower()]
+
+
+# ---- Panorama Compensation (slider15): Center + Max tilt on/off, values kept
+
+def test_compensation_checkbox_toggles():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    x, y = var(h, "gui_cmp_x"), var(h, "gui_cmp_y")
+    assert h.read_var("slider15") == 1
+    h.click(x, y)
+    assert h.read_var("slider15") == 0 and 15 in h.automations()
+    h.click(x, y)
+    assert h.read_var("slider15") == 1 and 15 in h.automations()
+
+
+def _lr_arrays(settings, size):
+    h = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
+    for n, v in settings.items():
+        h.host_slider(n, v)
+    h.gfx_open(*size)
+    h.click(var(h, "gui_plv1_x"), var(h, "gui_plv1_y"))
+    h.gfx_frame(-1, -1)
+    n = int(var(h, "gui_cn"))
+    assert not [m for m in h._msgs if "error" in m.lower()]
+    return h.read_mem(int(var(h, "gui_lrl")), n), h.read_mem(int(var(h, "gui_lrr")), n), h
+
+
+@pytest.mark.parametrize("size", [(900, 700), (600, 400)])
+def test_compensation_off_curves_are_uncompensated(size):
+    base = {10: 1, 11: -1}
+    l0, r0, _ = _lr_arrays({**base, 13: 100, 14: 0, 15: 1}, size)
+    l1, r1, h = _lr_arrays({**base, 13: 40, 14: 2.5, 15: 0}, size)
+    assert np.array_equal(l0, l1) and np.array_equal(r0, r1)
+    assert h.read_var("slider13") == 40 and h.read_var("slider14") == 2.5   # values kept
+    assert var(h, "gui_eff_tilt") == 0
+    l2, r2, h = _lr_arrays({**base, 13: 40, 14: 2.5, 15: 1}, size)
+    assert not np.array_equal(l0, l2)
+    assert var(h, "gui_eff_tilt") == 2.5
