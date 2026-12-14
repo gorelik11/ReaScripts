@@ -730,6 +730,7 @@ function gui_set(n, v) (
   n == 11 ? ( slider11 = v; slider_automate(slider11); );
   n == 12 ? ( slider12 = v; slider_automate(slider12); );
   n == 13 ? ( slider13 = v; slider_automate(slider13); );
+  n == 14 ? ( slider14 = v; slider_automate(slider14); );
   n == 21 ? ( slider21 = v; slider_automate(slider21); );
   n == 22 ? ( slider22 = v; slider_automate(slider22); );
   n == 23 ? ( slider23 = v; slider_automate(slider23); );
@@ -1043,7 +1044,7 @@ gui_i = 0; loop(5,
   gui_d = (gui_mx - gui_pxa[gui_i]) ^ 2 + (gui_my - gui_pya[gui_i]) ^ 2;
   gui_d <= 13 * 13 && gui_d <= gui_best ? ( gui_best = gui_d; gui_hot = 100 + gui_i; );
   gui_d = (gui_mx - gui_qxa[gui_i]) ^ 2 + (gui_my - gui_qya[gui_i]) ^ 2;
-  gui_d <= 9 * 9 && gui_d <= gui_best ? ( gui_best = gui_d; gui_hot = 200 + gui_i; );
+  !gui_plv && gui_d <= 9 * 9 && gui_d <= gui_best ? ( gui_best = gui_d; gui_hot = 200 + gui_i; );
   gui_i += 1;
 );
 gui_drag >= 100 && gui_drag < 300 ? gui_hot = gui_drag;
@@ -1163,6 +1164,10 @@ gui_al_p = gui_al;
 gui_al = 1;
 gui_seg(12, 0, 540, 60, 58, 20, "Zones");
 gui_seg(12, 1, 600, 60, 60, 20, "Smooth");
+// plot view (GUI only): phase curve or the resulting L/R levels
+gui_btn(452, 60, 40, 20, "\xcf\x86(f)", gui_plv == 0) ? gui_plv = 0;
+gui_btn(494, 60, 40, 20, "L/R", gui_plv == 1) ? gui_plv = 1;
+gui_plv0_x = gui_tx(472); gui_plv1_x = gui_tx(514); gui_plv0_y = gui_plv1_y = gui_ty(70);
 gui_al = gui_al_p;
 
 // arc stage: faint halo, arcs, ticks
@@ -1283,51 +1288,111 @@ gui_i = 0; loop(5,
   gui_line(gui_plx, gui_y, gui_plx + gui_plw, gui_y);
   gui_i += 1;
 );
+gui_curve_update();
+// L/R view data: per curve point, the channel levels the Panorama Side gives (relative to
+// the original), from the sliders: a = g c cos(phi) (in-phase, Max tilt clamps |a|),
+// b = g sin(phi); L = 10 log((1+a)^2 + b^2), R = 10 log((1-a)^2 + b^2)
+gui_lrl = gui_m + 800; gui_lrr = gui_m + 1100;
+gui_lg = 2 ^ slider11;
+gui_ltq = slider14 > 0 ? (10 ^ (slider14 / 10) - 1) / (2 * (10 ^ (slider14 / 10) + 1)) : 0;
+gui_i = 0; loop(gui_cn,
+  gui_a = gui_cv[gui_i] * $pi / 180;
+  gui_la = gui_lg * slider13 / 100 * cos(gui_a); gui_lb = gui_lg * sin(gui_a);
+  gui_ltq > 0 ? (
+    gui_ld = 1 - 4 * gui_ltq * gui_ltq * (1 + gui_lb * gui_lb);
+    gui_lim = gui_ld > 0 ? (1 - sqrt(gui_ld)) / (2 * gui_ltq) : 1000000;
+    gui_la = min(gui_lim, max(-gui_lim, gui_la));
+  );
+  gui_lrl[gui_i] = 10 * log10(max((1 + gui_la) ^ 2 + gui_lb ^ 2, 0.0000000000000001));
+  gui_lrr[gui_i] = 10 * log10(max((1 - gui_la) ^ 2 + gui_lb ^ 2, 0.0000000000000001));
+  gui_i += 1;
+);
+function gui_dby(v) ( gui_ply + gui_plh / 2 - min(12, max(-12, v)) / 12 * gui_plh / 2 );
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
-gui_txt(gui_plx - 30, gui_ply - 6, 26, 12, "180", 6);
+gui_txt(gui_plx - 30, gui_ply - 6, 26, 12, gui_plv ? "+12" : "180", 6);
 gui_txt(gui_plx - 30, gui_ply + gui_plh / 2 - 6, 26, 12, "0", 6);
-gui_txt(gui_plx - 30, gui_ply + gui_plh - 6, 26, 12, "\xe2\x88\x92" "180", 6);
+gui_txt(gui_plx - 30, gui_ply + gui_plh - 6, 26, 12, gui_plv ? "\xe2\x88\x92" "12" : "\xe2\x88\x92" "180", 6);
 gui_txt(gui_plx + log(5) / log(1000) * gui_plw - 20, gui_ply + gui_plh + 3, 40, 12, "100", 5);
 gui_txt(gui_plx + log(50) / log(1000) * gui_plw - 20, gui_ply + gui_plh + 3, 40, 12, "1k", 5);
 gui_txt(gui_plx + log(500) / log(1000) * gui_plw - 20, gui_ply + gui_plh + 3, 40, 12, "10k", 5);
 gui_txt(gui_plx + gui_plw - 60, gui_ply + gui_plh + 3, 60, 12, "Hz", 6);
-gui_txt(gui_plx + 4, gui_ply + 1, 80, 12, "\xcf\x86(f)", 4);
-gui_curve_update();
-gui_i = 1; loop(gui_cn - 1,
-  gui_x = gui_plx + (gui_i - 1) / (gui_cn - 1) * gui_plw;
-  gui_y = gui_ply + (180 - gui_cv[gui_i - 1]) / 360 * gui_plh;
-  gui_x2 = gui_plx + gui_i / (gui_cn - 1) * gui_plw;
-  gui_y2 = gui_ply + (180 - gui_cv[gui_i]) / 360 * gui_plh;
-  abs(gui_cv[gui_i] - gui_cv[gui_i - 1]) < 180 ? (
-    gui_fcol(20 * 1000 ^ (gui_i / (gui_cn - 1)), 1);
-    gui_line(gui_x, gui_y, gui_x2, gui_y2); gui_line(gui_x, gui_y + 0.8, gui_x2, gui_y2 + 0.8);
+!gui_plv ? (
+  gui_txt(gui_plx + 4, gui_ply + 1, 80, 12, "\xcf\x86(f)", 4);
+  gui_i = 1; loop(gui_cn - 1,
+    gui_x = gui_plx + (gui_i - 1) / (gui_cn - 1) * gui_plw;
+    gui_y = gui_ply + (180 - gui_cv[gui_i - 1]) / 360 * gui_plh;
+    gui_x2 = gui_plx + gui_i / (gui_cn - 1) * gui_plw;
+    gui_y2 = gui_ply + (180 - gui_cv[gui_i]) / 360 * gui_plh;
+    abs(gui_cv[gui_i] - gui_cv[gui_i - 1]) < 180 ? (
+      gui_fcol(20 * 1000 ^ (gui_i / (gui_cn - 1)), 1);
+      gui_line(gui_x, gui_y, gui_x2, gui_y2); gui_line(gui_x, gui_y + 0.8, gui_x2, gui_y2 + 0.8);
+    );
+    gui_i += 1;
   );
-  gui_i += 1;
-);
-gui_i = 0; loop(5,
-  gui_f = gui_pf(gui_i);
-  gui_fcol(gui_f, 0.25); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 7, 1);
-  gui_fcol(gui_f, 1); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 3.5, 1);
-  gui_hot == 200 + gui_i ? ( gui_fcol(gui_f, 0.9); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 7, 0); );
-  gui_i += 1;
+  gui_i = 0; loop(5,
+    gui_f = gui_pf(gui_i);
+    gui_fcol(gui_f, 0.25); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 7, 1);
+    gui_fcol(gui_f, 1); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 3.5, 1);
+    gui_hot == 200 + gui_i ? ( gui_fcol(gui_f, 0.9); gui_circ(gui_qxa[gui_i], gui_qya[gui_i], 7, 0); );
+    gui_i += 1;
+  );
+) : (
+  // Max tilt band: |L - R| <= X around the mean of L and R
+  slider14 > 0 ? (
+    // one rectangle per screen pixel column (no overlaps, no gaps)
+    gui_cola(0.62, 0.76, 0.95, 0.13);
+    gui_x = floor(gui_tx(gui_plx)); gui_x2 = floor(gui_tx(gui_plx + gui_plw));
+    while (gui_x < gui_x2 ? (
+      gui_u = (gui_x - gui_tx(gui_plx)) / (gui_plw * gui_s) * (gui_cn - 1);
+      gui_i = min(gui_cn - 2, max(0, floor(gui_u))); gui_u -= gui_i;
+      gui_y = ((1 - gui_u) * (gui_lrl[gui_i] + gui_lrr[gui_i]) + gui_u * (gui_lrl[gui_i + 1] + gui_lrr[gui_i + 1])) / 2;
+      gui_y2 = gui_ty(gui_dby(gui_y - slider14 / 2)); gui_y = gui_ty(gui_dby(gui_y + slider14 / 2));
+      gfx_rect(gui_x, floor(gui_y), 1, floor(gui_y2) - floor(gui_y), 1);
+      gui_x += 1; 1; ) : 0);
+  );
+  // point frequencies
+  gui_i = 0; loop(5,
+    gui_fcol(gui_pf(gui_i), 0.35); gui_line(gui_qxa[gui_i], gui_ply, gui_qxa[gui_i], gui_ply + gui_plh);
+    gui_i += 1;
+  );
+  gui_j = 1; while (gui_j >= 0 ? (
+    gui_c = gui_j ? gui_lrr : gui_lrl;
+    gui_j ? gui_col(1.00, 0.70, 0.30) : gui_col(0.45, 0.75, 1.00);
+    gui_i = 1; loop(gui_cn - 1,
+      gui_x = gui_plx + (gui_i - 1) / (gui_cn - 1) * gui_plw;
+      gui_x2 = gui_plx + gui_i / (gui_cn - 1) * gui_plw;
+      gui_y = gui_dby(gui_c[gui_i - 1]); gui_y2 = gui_dby(gui_c[gui_i]);
+      gui_line(gui_x, gui_y, gui_x2, gui_y2); gui_line(gui_x, gui_y + 0.8, gui_x2, gui_y2 + 0.8);
+      gui_i += 1;
+    );
+    gui_j -= 1; 1; ) : 0);
+  gfx_setfont(3);
+  gui_col(0.45, 0.75, 1.00); gui_txt(gui_plx + 4, gui_ply + 1, 14, 12, "L", 4);
+  gui_col(1.00, 0.70, 0.30); gui_txt(gui_plx + 16, gui_ply + 1, 14, 12, "R", 4);
+  gui_col(0.40, 0.45, 0.52); gui_txt(gui_plx + 28, gui_ply + 1, 60, 12, "dB", 4);
 );
 
 sprintf(#gui_v, "%s%.2f bit", gui_sg(slider11), abs(slider11));
-gui_hs(11, 312, 494, 140, "Level", -12, 0, 20, -2.5, 0);
+gui_hs(11, 282, 494, 112, "Level", -12, 0, 20, -2.5, 0);
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 sprintf(#gui_v, "%s%.2f dB", gui_sg(slider11), abs(slider11) * 6.0206);
-gui_txt(312, 528, 140, 12, #gui_v, 6);
-// Center: scales the in-phase part of the Panorama Side (the real L/R lean); live balance
+gui_txt(282, 528, 112, 12, #gui_v, 6);
+// Center: scales the in-phase part of the Panorama Side (the real L/R lean)
 sprintf(#gui_v, "%d %%", slider13);
-gui_hs(13, 476, 494, 176, "Center", 0, 100, 1, 100, 0);
-gui_trk(476, 494, 176); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
-gfx_setfont(3); gui_col(0.40, 0.45, 0.52); gui_txt(476, 528, 120, 12, "removes real L/R lean", 4);
+gui_hs(13, 412, 494, 112, "Center", 0, 100, 1, 100, 0);
+gui_trk(412, 494, 112); gui_cen_x0 = gui_wx0; gui_cen_x1 = gui_wx1; gui_cen_y = gui_wy;
+gfx_setfont(3); gui_col(0.40, 0.45, 0.52); gui_txt(412, 528, 112, 12, "removes real L/R lean", 4);
+// Max tilt: per bin |L - R| <= X dB (0 = Off); live balance under it
+gui_mt_on = slider14 > 0;
+gui_mt_on ? sprintf(#gui_v, "\xc2\xb1%.1f dB", slider14) : strcpy(#gui_v, "Off");
+gui_hs(14, 542, 494, 112, "Max tilt", 0, 12, 10, 0, 0);
+gui_trk(542, 494, 112); gui_mt_x0 = gui_wx0; gui_mt_x1 = gui_wx1; gui_mt_y = gui_wy;
 gui_bi = mt_ll + mt_rr < 0.000000000001;
 gui_bi ? strcpy(#gui_v, "bal \xe2\x80\x94")
        : abs(m_bal_db) < 0.05 ? strcpy(#gui_v, "bal C 0.0 dB")
        : sprintf(#gui_v, "bal %s %.1f dB", m_bal_db > 0 ? "L" : "R", abs(m_bal_db));
 !gui_bi && abs(m_bal_db) < 0.05 ? gui_col(0.45, 0.85, 0.60) : gui_col(0.62, 0.76, 0.95);
-gui_txt(560, 528, 92, 12, #gui_v, 6);
+gui_txt(542, 528, 112, 12, #gui_v, 6);
 gui_al = 1;
 gfx_setfont(3); gfx_set(0.34, 0.38, 0.45, 1);
 gui_txt(282, 88, 380, 12, "drag point: angle   wheel: frequency   shift+wheel: 1\xc2\xb0", 4);

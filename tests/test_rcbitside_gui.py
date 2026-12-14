@@ -482,3 +482,67 @@ def test_shelf_mirror_off_readout(size):
     n = int(var(h, "gui_shn_n"))
     assert np.all(h.read_mem(int(var(h, "gui_shfr")), n) == 0)
     assert not [m for m in h._msgs if "error" in m.lower()]
+
+
+# ---- Max tilt (slider14) and the L/R response view of the phi(f) plot
+
+def test_max_tilt_slider_and_alt_reset():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    x0, x1, y = var(h, "gui_mt_x0"), var(h, "gui_mt_x1"), var(h, "gui_mt_y")
+    _hs_drag(h, x0, x1, y, 0.25)
+    v = h.read_var("slider14")
+    assert abs(v - 3) <= 0.2 and v == round(v * 10) / 10
+    assert 14 in h.automations()
+    xk = round(x0 + 0.25 * (x1 - x0))
+    h.gfx_frame(xk, y, 0, mods=4); h.gfx_frame(xk, y, 1, mods=4); h.gfx_frame(xk, y, 0)
+    assert h.read_var("slider14") == 0
+    assert 14 in h.automations()
+
+
+def test_lr_view_toggle_is_gui_only():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.automations()
+    assert var(h, "gui_plv") == 0
+    h.click(var(h, "gui_plv1_x"), var(h, "gui_plv1_y"))
+    assert var(h, "gui_plv") == 1
+    h.click(var(h, "gui_plv0_x"), var(h, "gui_plv0_y"))
+    assert var(h, "gui_plv") == 0
+    assert h.automations() == set()
+
+
+def _lr_ref(freqs, angles, level, center, tilt, curve=0):
+    ph = O.phase_curve(freqs, list(zip(FREQS, angles)), "zones" if curve == 0 else "smooth",
+                       SR, R.k_for(SR))
+    g = 2.0 ** level
+    x = center / 100 * np.cos(np.radians(ph))
+    b = g * np.sin(np.radians(ph))
+    a = g * x
+    if tilt > 0:
+        lim = O.tilt_limit(a, b, tilt)
+        a = np.clip(a, -lim, lim)
+    fl = 1e-16                                            # the GUI's floor (-160 dB)
+    return (10 * np.log10(np.maximum((1 + a) ** 2 + b ** 2, fl)),
+            10 * np.log10(np.maximum((1 - a) ** 2 + b ** 2, fl)))
+
+
+@pytest.mark.parametrize("level,center,tilt", [(0, 100, 0), (-2.5, 60, 0), (0, 100, 3), (-1, 100, 1.5)])
+@pytest.mark.parametrize("size", [(900, 700), (600, 400)])
+def test_lr_curves_match_formula(level, center, tilt, size):
+    h = R.JsfxHost(str(PLUGIN), srate=SR, block=BLOCK)
+    for n, v in ((11, level), (13, center), (14, tilt), (10, 1)):
+        h.host_slider(n, v)
+    h.gfx_open(*size)
+    h.click(var(h, "gui_plv1_x"), var(h, "gui_plv1_y"))
+    h.gfx_frame(-1, -1)
+    n = int(var(h, "gui_cn"))
+    gl = h.read_mem(int(var(h, "gui_lrl")), n)
+    gr = h.read_mem(int(var(h, "gui_lrr")), n)
+    f = 20 * 1000 ** (np.arange(n) / (n - 1))
+    rl, rr = _lr_ref(f, CHATGPT, level, center, tilt)
+    assert np.max(np.abs(gl - rl)) < 1e-6 and np.max(np.abs(gr - rr)) < 1e-6
+    if tilt > 0:
+        assert np.max(np.abs(gl - gr)) <= tilt + 1e-9
+    assert not [m for m in h._msgs if "error" in m.lower()]
