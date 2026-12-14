@@ -9,29 +9,30 @@ desc:RCBitSide V1.0 - Mono-safe Side: Width, Panorama, Low ITD
 // same architecture as Freqphaser 1.4), compensated by REAPER's PDC.
 // Spec: docs/superpowers/specs/2026-12-14-rcbitside-design.md
 
-slider1:1<0,1,1{Off,On}>Width On
-slider2:-2.5<-12,0,0.05>Width Level (bit)
-slider3:15<1,40,0.5>Width Delay (ms)
-slider4:0<0,1,1{+,-}>Width Polarity
-slider5:0<0,3,1{Off,150 Hz,300 Hz,500 Hz}>Width Side HP
-slider6:0<0,1,1{Causal,Linear}>Width Side HP Type
-slider10:0<0,1,1{Off,On}>Panorama On
-slider11:-2.5<-12,0,0.05>Panorama Level (bit)
-slider12:0<0,1,1{Zones,Smooth}>Panorama Curve
-slider21:20<20,20000,1:log>P1 Freq (Hz)
-slider22:25<-180,180,1>P1 Angle (deg)
-slider23:400<20,20000,1:log>P2 Freq (Hz)
-slider24:60<-180,180,1>P2 Angle (deg)
-slider25:2000<20,20000,1:log>P3 Freq (Hz)
-slider26:120<-180,180,1>P3 Angle (deg)
-slider27:6000<20,20000,1:log>P4 Freq (Hz)
-slider28:160<-180,180,1>P4 Angle (deg)
-slider29:11000<20,20000,1:log>P5 Freq (Hz)
-slider30:180<-180,180,1>P5 Angle (deg)
-slider40:0<0,1,1{Off,On}>Low ITD On
-slider41:0<-0.7,0.7,0.01>Low ITD Shift (ms)
-slider42:1000<200,1500,10>Low ITD Crossover (Hz)
-slider43:0<0,1,1{Time,Phase}>Low ITD Mode
+slider1:1<0,1,1{Off,On}>-Width On
+slider2:-2.5<-12,0,0.05>-Width Level (bit)
+slider3:15<1,40,0.5>-Width Delay (ms)
+slider4:0<0,1,1{+,-}>-Width Polarity
+slider5:0<0,3,1{Off,150 Hz,300 Hz,500 Hz}>-Width Side HP
+slider6:0<0,1,1{Causal,Linear}>-Width Side HP Type
+slider10:0<0,1,1{Off,On}>-Panorama On
+slider11:-2.5<-12,0,0.05>-Panorama Level (bit)
+slider12:0<0,1,1{Zones,Smooth}>-Panorama Curve
+slider21:20<20,20000,1:log>-P1 Freq (Hz)
+slider22:25<-180,180,1>-P1 Angle (deg)
+slider23:400<20,20000,1:log>-P2 Freq (Hz)
+slider24:60<-180,180,1>-P2 Angle (deg)
+slider25:2000<20,20000,1:log>-P3 Freq (Hz)
+slider26:120<-180,180,1>-P3 Angle (deg)
+slider27:6000<20,20000,1:log>-P4 Freq (Hz)
+slider28:160<-180,180,1>-P4 Angle (deg)
+slider29:11000<20,20000,1:log>-P5 Freq (Hz)
+slider30:180<-180,180,1>-P5 Angle (deg)
+slider40:0<0,1,1{Off,On}>-Low ITD On
+slider41:0<-0.7,0.7,0.01>-Low ITD Shift (ms)
+slider42:1000<200,1500,10>-Low ITD Crossover (Hz)
+slider43:0<0,1,1{Time,Phase}>-Low ITD Mode
+slider50:0<0,1,1{Off,On}>-Mono Check (L+R)
 
 in_pin:Left
 in_pin:Right
@@ -483,6 +484,9 @@ width_targets();
 m_sm_db = 10 * log10(max(mt_ss, 0.000000000000001 * max(mt_mm, 0.000000000000001)) / max(mt_mm, 0.000000000000001));
 m_stmono_db = 10 * log10(max(mt_ll + mt_rr, 0.000000000000001) / max(2 * mt_mm, 0.000000000000001));
 m_corr = mt_lr / sqrt(max(mt_ll * mt_rr, 0.000000000000000000000000000001));
+m_bal_db = 10 * log10(max(mt_ll, 0.000000000000001) / max(mt_rr, 0.000000000000001));   // + = L louder
+// Phase mode: the shift is shown as the inter-channel phase it gives (IPD = 2 atan a)
+m_ipd_deg = sign(slider41) * 2 * atan(min(1, tan($pi * 500 * abs(slider41) / 1000))) * 180 / $pi;
 lt_time = slider40 && slider43 == 0 && slider41 != 0;
 m_mono_exact = !(lt_time && lt_d > 0);
 m_comb_notch_hz = lt_time ? 1000 / (2 * abs(slider41)) : 0;
@@ -586,6 +590,9 @@ spl1 = DRY_R[rp] - s_add + lt_add_r;
   mt_rr += MT_A * (spl1 * spl1 - mt_rr);
   mt_lr += MT_A * (spl0 * spl1 - mt_lr);
 );
+// Mono Check: listen to the mono sum (L+R)/2 on both outputs; the meters above still
+// measure the stereo output
+slider50 ? spl0 = spl1 = (spl0 + spl1) / 2;
 cnt += 1;
 hop_pos += 1; hop_pos >= K ? hop_pos = 0;
 
