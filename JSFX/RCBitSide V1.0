@@ -20,6 +20,7 @@ slider11:-2.5<-12,0,0.05>-Panorama Level (bit)
 slider12:0<0,1,1{Zones,Smooth}>-Panorama Curve
 slider13:100<0,100,1>-Panorama Center (%)
 slider14:0<0,12,0.1>-Panorama Max Tilt (dB, 0 = Off)
+slider15:1<0,1,1{Off,On}>-Panorama Compensation
 slider21:20<20,20000,1:log>-P1 Freq (Hz)
 slider22:25<-180,180,1>-P1 Angle (deg)
 slider23:400<20,20000,1:log>-P2 Freq (Hz)
@@ -256,8 +257,9 @@ function pan_phi(f, curve) local(phi, i, v, k, h, t, t2, t3, x, s, inside) (
 function pan_targets_to_engine() local(i) (
   i = 0; loop(5, pe_f[i] = slider(21 + 2 * i); pe_a[i] = slider(22 + 2 * i); i += 1);
   pe_curve = slider12;
-  pe_center = slider13;
-  pe_tilt = slider14; pe_level = slider11;
+  // Compensation off (A/B): Center 100 % and Max tilt Off, the knobs keep their values
+  pe_center = slider15 ? slider13 : 100;
+  pe_tilt = slider15 ? slider14 : 0; pe_level = slider11;
   pe_a3 = pe_a[2];
 );
 
@@ -269,8 +271,8 @@ function pan_targets_to_engine() local(i) (
 // to a 20 deg crossfade per hop: dip <= cos(10 deg) = -0.13 dB.  One step per COMMITTED
 // build, so large host blocks only make the motion slower, never steeper.
 function pan_targets_changed() local(i, ch) (
-  ch = slider12 != pe_curve || slider13 != pe_center || slider14 != pe_tilt
-       || (slider14 > 0 && slider11 != pe_level);     // the limit depends on Level
+  ch = slider12 != pe_curve || (slider15 ? slider13 : 100) != pe_center || (slider15 ? slider14 : 0) != pe_tilt
+       || (pe_tilt > 0 && slider11 != pe_level);     // the limit depends on Level
   i = 0; loop(5, ch |= slider(21 + 2 * i) != pe_f[i] || slider(22 + 2 * i) != pe_a[i]; i += 1);
   ch;
 );

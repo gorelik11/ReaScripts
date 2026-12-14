@@ -164,3 +164,25 @@ def test_max_tilt_matches_oracle_and_keeps_mid():
     a = 3 * lat
     assert np.max(np.abs(s[a:] - ref[a - lat:len(ref) - lat])) <= 1e-9 * np.max(np.abs(x))
     assert mid_ok(y, x, lat)
+
+
+# ---- Compensation switch (Dima 2026-12-14): one checkbox for Center + Max tilt (A/B)
+def test_compensation_off_equals_neutral_settings():
+    x = mono(SR, 1.0)
+    st = {1: 0, 10: 1, 11: 0, 12: 1}
+    y0, _ = run(SR, x, {**st, 13: 100, 14: 0})
+    y1, _ = run(SR, x, {**st, 13: 30, 14: 3, 15: 0})
+    assert np.array_equal(y0, y1)
+
+
+def test_compensation_on_by_default():
+    st = {1: 0, 10: 1, 11: 0, 12: 1, 14: 3}
+    _, h = run(SR, tone(400), st)
+    assert abs(h.read_var("m_bal_db")) <= 3.05
+
+
+def test_compensation_toggle_is_smooth_and_keeps_mid():
+    x = mono(SR, 2.0)
+    y, h = run(SR, x, {1: 0, 10: 1, 11: 0, 12: 1, 13: 0}, ((47 * 512, 15, 0),))
+    assert mid_ok(y, x, int(h.read_var("LAT")))
+    assert h.read_var("kern_gen") >= 3            # glides over several hops
