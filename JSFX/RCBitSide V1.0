@@ -41,6 +41,7 @@ slider63:0.707<0.1,2,0.001>-Shelf Q
 slider64:0<-4,4,1>-Shelf Macro (bits)
 slider65:0<-100,100,0.1>-Shelf Micro (% bit)
 slider66:1<0,3,0.05>-Shelf Bit Ratio
+slider67:1<0,1,1{Off,On}>-Shelf Mirror
 
 in_pin:Left
 in_pin:Right
@@ -100,7 +101,7 @@ function sh_coef() local(A, g, kq) (
   sh_m0 = A * A; sh_m1 = kq * (1 - A) * A; sh_m2 = 1 - A * A;
 );
 function sh_jump() ( sh_targets(); sh_b = sh_bt; sh_f = sh_ft; sh_q = sh_qt; sh_coef(); sh_c1 = sh_c2 = 0; );
-sh_jump(); sh_pl = slider61; gs.ramp_jump(slider60 ? 1 : 0);
+sh_jump(); sh_pl = slider61; sh_mir = slider67; gs.ramp_jump(slider60 ? 1 : 0);
 
 // ---- RBJ Butterworth high-pass biquad (Q = 1/sqrt 2); LR4 = two in cascade
 function bq_hp(fc) instance(b0, b1, b2, a1, a2, x1, x2, y1, y2) local(w, al, c, a0) (
@@ -618,9 +619,9 @@ spl1 = DRY_R[rp] - s_add + lt_add_r;
 
 // ---- Shelf (mono-safe): see @init
 slider60 || gs.v != 0 ? (
-  gs.ramp_set(slider60 && slider61 == sh_pl ? 1 : 0);
+  gs.ramp_set(slider60 && slider61 == sh_pl && slider67 == sh_mir ? 1 : 0);
   sh_g = gs.ramp_tick();
-  sh_g == 0 ? ( sh_pl = slider61; sh_jump(); ) : (
+  sh_g == 0 ? ( sh_pl = slider61; sh_mir = slider67; sh_jump(); ) : (
     (cnt & 15) == 0 ? (
       sh_targets();
       sh_b != sh_bt || sh_f != sh_ft || sh_q != sh_qt ? (
@@ -631,14 +632,19 @@ slider60 || gs.v != 0 ? (
         sh_coef();
       );
     );
-    sh_u = sh_pl == 0 ? (spl0 - spl1) / 2 : (spl0 + spl1) / 2;
+    // Mirror off (owner 15:21): only the chosen channel gets the shelf, the other stays
+    // untouched (a gentle one-sided cut; Mid then changes a little)
+    sh_one = sh_pl > 0 && !sh_mir;
+    sh_u = sh_pl == 0 ? (spl0 - spl1) / 2 : sh_one ? (sh_pl == 1 ? spl0 : spl1) : (spl0 + spl1) / 2;
     sh_v3 = sh_u - sh_c2;
     sh_v1 = sh_a1 * sh_c1 + sh_a2 * sh_v3;
     sh_v2 = sh_c2 + sh_a2 * sh_c1 + sh_a3 * sh_v3;
     sh_c1 = 2 * sh_v1 - sh_c1; sh_c2 = 2 * sh_v2 - sh_c2;
     sh_e = sh_g * (sh_m0 * sh_u + sh_m1 * sh_v1 + sh_m2 * sh_v2 - sh_u);
-    sh_pl == 2 ? sh_e = -sh_e;
-    spl0 += sh_e; spl1 -= sh_e;
+    sh_one ? ( sh_pl == 1 ? spl0 += sh_e : spl1 += sh_e; ) : (
+      sh_pl == 2 ? sh_e = -sh_e;
+      spl0 += sh_e; spl1 -= sh_e;
+    );
   );
 );
 

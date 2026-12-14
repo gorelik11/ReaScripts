@@ -100,3 +100,24 @@ def test_shelf_off_returns_bit_exact_and_switch_is_ramped():
     d = np.abs(y1[0] - y0[0])
     t = on                          # the shelf works on the output: no LAT
     assert d[t: t + 24].max() < 0.25 * d[t + 240: t + 2000].max()       # 5 ms ramp, no step
+
+
+@pytest.mark.parametrize("side,ch", [(1, 0), (2, 1)])
+def test_shelf_without_mirror_leaves_other_side_untouched(side, ch):
+    """Dima 15:21: 'Mirror' off = only the chosen side gets the shelf (a gentle cut on one
+    side); the other channel is bit-identical to the shelf-off output."""
+    x = noise()
+    base = {1: 1, 2: -2.5}
+    y0, h = run(SR, x, base)
+    y1, _ = run(SR, x, {**base, **SHELF, 61: side, 64: -1, 65: 0, 67: 0})
+    lat = int(h.read_var("LAT"))
+    assert np.array_equal(y1[1 - ch], y0[1 - ch])
+    a = lat + SR // 4
+    assert band_db(y1[ch, a:], y0[ch, a:], 12000, 18000) == pytest.approx(-6.0206, abs=0.15)
+    assert band_db(y1[ch, a:], y0[ch, a:], 50, 300) == pytest.approx(0, abs=0.1)
+
+
+def test_mirror_default_on():
+    x = noise()
+    y, h = run(SR, x, {1: 0, **SHELF, 61: 1, 64: -1, 65: 0})
+    assert mid_ok(y, x, int(h.read_var("LAT")))
