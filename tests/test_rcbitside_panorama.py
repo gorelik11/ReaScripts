@@ -29,13 +29,14 @@ def side(y):
 
 
 @pytest.mark.parametrize("sr", [48000, 96000])
-@pytest.mark.parametrize("points,curve", [(CHATGPT, 0), (AIR, 0), (AIR, 1)])
-def test_jsfx_matches_oracle(sr, points, curve):
+@pytest.mark.parametrize("points,curve,center", [(CHATGPT, 0, 100), (AIR, 0, 100), (AIR, 1, 100),
+                                                 (CHATGPT, 0, 40), (AIR, 1, 0)])
+def test_jsfx_matches_oracle(sr, points, curve, center):
     x = mono(sr, 2.0)
-    st = {1: 0, 10: 1, 12: curve, **pts_settings(points)}
+    st = {1: 0, 10: 1, 12: curve, 13: center, **pts_settings(points)}
     y, h = run(sr, x, st)
     lat = int(h.read_var("LAT"))
-    ker = O.pan_kernel(sr, points, "zones" if curve == 0 else "smooth")
+    ker = O.pan_kernel(sr, points, "zones" if curve == 0 else "smooth", center / 100)
     ref = 2 ** h.read_var("slider11") * O.side_from_mid(x[0], ker)
     s = side(y)
     a = 3 * lat

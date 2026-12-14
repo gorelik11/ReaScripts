@@ -220,7 +220,7 @@ def blackman_periodic(K):
     return np.blackman(K + 1)[:K]
 
 
-def pan_kernel(sr, points, curve):
+def pan_kernel(sr, points, curve, center=1.0):
     """Panorama kernel, length K = k_for(sr).
 
     Bins k = 0..K/2, f_k = k sr/K, phi = phase_curve(f_k) (degrees):
@@ -230,15 +230,16 @@ def pan_kernel(sr, points, curve):
     h = irfft(H, K) (h[n] = (1/K)[H_0 + H_{K/2}(-1)^n
                       + 2 sum_{0<k<K/2} Re(H_k e^{j 2 pi k n/K})]),
     then h *= blackman_periodic(K).  Real, centred at K/2, h[0] = 0.
+    center c (Panorama Center / 100) scales the in-phase part: H_k = (c cos + j sin) (-1)^k.
     """
     K = k_for(sr)
     k = np.arange(K // 2 + 1)
     fk = k * sr / K
     rad = phase_curve(fk, points, curve, sr, K) * (np.pi / 180.0)
     sgn = np.where(k % 2 == 0, 1.0, -1.0)
-    H = np.exp(1j * rad) * sgn
-    H[0] = math.cos(rad[0])
-    H[-1] = math.cos(rad[-1]) * sgn[-1]
+    H = (center * np.cos(rad) + 1j * np.sin(rad)) * sgn if center != 1 else np.exp(1j * rad) * sgn
+    H[0] = center * math.cos(rad[0])
+    H[-1] = center * math.cos(rad[-1]) * sgn[-1]
     return np.fft.irfft(H, K) * blackman_periodic(K)
 
 
