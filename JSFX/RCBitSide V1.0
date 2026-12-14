@@ -1,0 +1,63 @@
+desc:RCBitSide V1.0 - Mono-safe Side: Width, Panorama, Low ITD
+// GPL v3 - Dima Gorelik, 2026
+// Stereoizes a mono source by ADDING a Side signal: L = L_in + S, R = R_in - S.
+// Mid = (L+R)/2 stays the original (mono-safe).  Levels on a bit grid: g = 2^bits.
+// Parts: 1 Width (exact delayed copy of Mid in Side, optional Side high-pass),
+//        2 Panorama (frequency-dependent phase map Mid->Side),
+//        3 Low ITD (shift of the low band, Time or Phase mode).
+// Constant latency LAT = 2.5*K (one FFT block + one hop for the distributed engine,
+// same architecture as Freqphaser 1.4), compensated by REAPER's PDC.
+// Spec: docs/superpowers/specs/2026-12-14-rcbitside-design.md
+
+slider1:1<0,1,1{Off,On}>Width On
+slider2:-2.5<-12,0,0.05>Width Level (bit)
+slider3:15<1,40,0.5>Width Delay (ms)
+slider4:0<0,1,1{+,-}>Width Polarity
+slider5:0<0,3,1{Off,150 Hz,300 Hz,500 Hz}>Width Side HP
+slider6:0<0,1,1{Causal,Linear}>Width Side HP Type
+slider10:0<0,1,1{Off,On}>Panorama On
+slider11:-2.5<-12,0,0.05>Panorama Level (bit)
+slider12:0<0,1,1{Zones,Smooth}>Panorama Curve
+slider21:20<20,20000,1:log>P1 Freq (Hz)
+slider22:25<-180,180,1>P1 Angle (deg)
+slider23:400<20,20000,1:log>P2 Freq (Hz)
+slider24:60<-180,180,1>P2 Angle (deg)
+slider25:2000<20,20000,1:log>P3 Freq (Hz)
+slider26:120<-180,180,1>P3 Angle (deg)
+slider27:6000<20,20000,1:log>P4 Freq (Hz)
+slider28:160<-180,180,1>P4 Angle (deg)
+slider29:11000<20,20000,1:log>P5 Freq (Hz)
+slider30:180<-180,180,1>P5 Angle (deg)
+slider40:0<0,1,1{Off,On}>Low ITD On
+slider41:0<-0.7,0.7,0.01>Low ITD Shift (ms)
+slider42:1000<200,1500,10>Low ITD Crossover (Hz)
+slider43:0<0,1,1{Time,Phase}>Low ITD Mode
+
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+
+@init
+// ---- memory: 32768-word slots; two slots per 65536-word page (FFT buffers never cross one)
+SLOT = 32768;
+RING = 32768; RMASK = RING - 1;     // rings: LAT (<= 20480) + D (<= 7680) < 32768
+DRY_L = 0 * SLOT;
+DRY_R = 1 * SLOT;
+freembuf(64 * SLOT);
+
+K = srate <= 48000 ? 2048 : srate <= 96000 ? 4096 : 8192;
+LAT = 2 * K + K / 2;
+pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
+wp = 0;
+
+@slider
+pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
+
+@sample
+DRY_L[wp] = spl0; DRY_R[wp] = spl1;
+rp = (wp - LAT) & RMASK;
+s_add = 0;
+spl0 = DRY_L[rp] + s_add;
+spl1 = DRY_R[rp] - s_add;
+wp = (wp + 1) & RMASK;
