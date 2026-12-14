@@ -87,6 +87,7 @@ płynnie przechodzi przez punkty.
 | **Curve** | Zones albo Smooth. |
 | **Center (%)** | Ile zostawić „synfazowej” części Side (0–100 %, domyślnie 100). To ona naprawdę przechyla obraz w lewo lub w prawo — jeden kanał robi się fizycznie głośniejszy. Przy **0 %** obraz jest obiektywnie na środku (wskaźnik BALANCE pokazuje 0), a zostaje tylko różnica faz: przestrzeń „nad głową”. Mono się nie zmienia, procesor też nie. |
 | **Max tilt (dB)** | Ogranicznik przechyłu: w każdym paśmie zmniejsza część synfazową dokładnie tyle, żeby różnica głośności L/R nie przekraczała zadanej wartości (0 = Off). Tam, gdzie przechył i tak jest mniejszy, nic nie zmienia — szerokość zostaje maksymalna. |
+| **Compensation** | Wspólny przełącznik Center + Max tilt do porównania A/B. Off = jakby Center 100 % i Max tilt Off, ale ustawione wartości zostają. Przełączenie jest płynne. Domyślnie On. |
 | **P1…P5 Freq / Angle** | Punkty mapy. W oknie: przeciągnij punkt po łuku nad głową (kąt), kółko myszy nad punktem zmienia częstotliwość. |
 
 Jak działają Level, Center i Max tilt. Każdy kanał to Mid ± Side, więc w każdym paśmie
