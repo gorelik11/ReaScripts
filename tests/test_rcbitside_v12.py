@@ -121,3 +121,10 @@ def test_mirror_default_on():
     x = noise()
     y, h = run(SR, x, {1: 0, **SHELF, 61: 1, 64: -1, 65: 0})
     assert mid_ok(y, x, int(h.read_var("LAT")))
+
+
+def test_mono_lamp_off_for_one_sided_shelf():
+    _, h = run(SR, noise(), {1: 0, **SHELF, 61: 1, 64: -1, 65: 0, 67: 0})
+    assert h.read_var("m_mono_exact") == 0
+    _, h = run(SR, noise(), {1: 0, **SHELF, 61: 1, 64: -1, 65: 0, 67: 1})
+    assert h.read_var("m_mono_exact") == 1

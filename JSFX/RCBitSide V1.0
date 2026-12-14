@@ -524,7 +524,7 @@ m_bal_db = 10 * log10(max(mt_ll, 0.000000000000001) / max(mt_rr, 0.0000000000000
 // Phase mode: the shift is shown as the inter-channel phase it gives (IPD = 2 atan a)
 m_ipd_deg = sign(slider41) * 2 * atan(min(1, tan($pi * 500 * abs(slider41) / 1000))) * 180 / $pi;
 lt_time = slider40 && slider43 == 0 && slider41 != 0;
-m_mono_exact = !(lt_time && lt_d > 0);
+m_mono_exact = !(lt_time && lt_d > 0) && !(slider60 && slider61 > 0 && !slider67);   // one-sided shelf changes Mid
 m_comb_notch_hz = lt_time ? 1000 / (2 * abs(slider41)) : 0;
 m_comb_500_db = lt_time ? 20 * log10(abs(cos($pi * 500 * abs(slider41) / 1000))) : 0;
 // D3: a fixed share of a build per block, proportional to the block length, so a build
