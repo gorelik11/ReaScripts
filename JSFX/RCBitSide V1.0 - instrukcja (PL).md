@@ -127,13 +127,14 @@ bezpiecznej dla mono.
 | Kontrolka | Co robi |
 |---|---|
 | **Shelf On** | Włącza część (płynnie, 5 ms). Wyłączona nie liczy się wcale. |
-| **Placement** | **Side** — półka na całym Side (np. ciemniejsza albo jaśniejsza szerokość). **Left near / Right near** — „cień głowy”: bliższe ucho dostaje półkę, dalsze ucho jej lustro (2 − wzmocnienie). Suma L+R zostaje dokładnie oryginałem. |
+| **Placement** | **Side** — półka na całym Side (np. ciemniejsza albo jaśniejsza szerokość). **Left / Right** — kanał, który dostaje półkę. |
+| **Mirror** | Tylko dla Left/Right. **On** (domyślnie): drugi kanał dostaje lustro (2 − wzmocnienie), suma L+R zostaje dokładnie oryginałem. **Off**: drugi kanał zostaje nietknięty — delikatne ścięcie góry po jednej stronie; mono zmienia się nieznacznie, lampka MONO = ORIGINAL gaśnie. |
 | **Freq (Hz)** | Częstotliwość półki, 500–16000 Hz (cień głowy: 1,5–4 kHz). |
 | **Q** | 0,1–2, domyślnie 0,707 (bez garbu). |
 | **Macro / Micro / Bit Ratio** | Wzmocnienie jak w RCBitNova: 2^((Macro + Micro/100) × Ratio) bitów. Ujemne = w dół. |
 
-Przykład: Right near, −0,5 bita przy 3 kHz → prawe ucho ciemniejsze o 3 dB, lewe jaśniejsze
-o ok. 2,3 dB — obraz przesuwa się w lewo, a mono się nie zmienia. Wzmocnienie +1 bit w L/R
+Przykład: Right, Mirror On, −0,5 bita przy 3 kHz → prawe ucho ciemniejsze o 3 dB, lewe jaśniejsze
+o ok. 2,3 dB — obraz przesuwa się w lewo, a mono się nie zmienia. Wzmocnienie +1 bit z Mirror On
 oznacza, że dalsze ucho traci górę całkowicie.
 
 ---
@@ -159,7 +160,7 @@ oznacza, że dalsze ucho traci górę całkowicie.
    poziom −2,5 bita; obie części sumują się.
 4. Bas w jedną stronę: Low ITD, tryb **Phase**, np. −0,5 ms (lewo).
 5. Jeśli obraz realnie ucieka w bok (BALANCE ≠ 0): zmniejsz **Center** w Panoramie.
-6. Cień głowy: Shelf, Left/Right near, ok. 3 kHz, −0,5 bita.
+6. Cień głowy: Shelf, Left albo Right, ok. 3 kHz, −0,5 bita (Mirror Off = tylko delikatne ścięcie po jednej stronie).
 7. Sprawdź mono przyciskiem **MONO** we wtyczce: ma brzmieć jak oryginał.
 
 Do zwężania materiału, który już jest stereo, służy Freqphaser — RCBitSide tylko poszerza.
