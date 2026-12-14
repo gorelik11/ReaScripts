@@ -128,3 +128,39 @@ def test_mono_lamp_off_for_one_sided_shelf():
     assert h.read_var("m_mono_exact") == 0
     _, h = run(SR, noise(), {1: 0, **SHELF, 61: 1, 64: -1, 65: 0, 67: 1})
     assert h.read_var("m_mono_exact") == 1
+
+
+# ---- Max tilt (Dima 2026-12-14 15:50): per bin, the in-phase part is reduced just enough
+# that |L/R level difference| <= Max tilt dB; 0 = Off.
+def test_max_tilt_off_is_unchanged():
+    x = mono(SR, 1.0)
+    y0, _ = run(SR, x, dict(GPT))
+    y1, _ = run(SR, x, {**GPT, 14: 0})
+    assert np.array_equal(y0, y1)
+
+
+@pytest.mark.parametrize("f", [100, 400, 11000])
+def test_max_tilt_limits_balance(f):
+    st = {1: 0, 10: 1, 11: 0, 12: 1}                        # Level 0 bit: extreme
+    _, h = run(SR, tone(f), st)
+    assert abs(h.read_var("m_bal_db")) > 4
+    _, h = run(SR, tone(f), {**st, 14: 3})
+    assert abs(h.read_var("m_bal_db")) <= 3.05
+    assert abs(h.read_var("m_bal_db")) >= 2.9                # only as much as needed
+
+
+def test_max_tilt_matches_oracle_and_keeps_mid():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import rcbitside_oracle as O
+    x = mono(SR, 2.0)
+    y, h = run(SR, x, {1: 0, 10: 1, 11: -0.5, 12: 1, 13: 80, 14: 2})
+    lat = int(h.read_var("LAT"))
+    pts = [(20, 25), (400, 60), (2000, 120), (6000, 160), (11000, 180)]
+    ker = O.pan_kernel(SR, pts, "smooth", 0.8, -0.5, 2.0)
+    ref = 2 ** -0.5 * O.side_from_mid(x[0], ker)
+    s = (y[0] - y[1]) / 2
+    a = 3 * lat
+    assert np.max(np.abs(s[a:] - ref[a - lat:len(ref) - lat])) <= 1e-9 * np.max(np.abs(x))
+    assert mid_ok(y, x, lat)

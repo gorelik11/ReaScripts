@@ -220,7 +220,18 @@ def blackman_periodic(K):
     return np.blackman(K + 1)[:K]
 
 
-def pan_kernel(sr, points, curve, center=1.0):
+def tilt_limit(a, b, max_tilt_db):
+    """Largest |a| (in-phase Side, Level included) for which the L/R level difference
+    10 log10(((1+a)^2+b^2)/((1-a)^2+b^2)) stays <= max_tilt_db; inf if it never reaches it.
+    Solves q a^2 - a + q (1 + b^2) = 0, q = (r-1)/(2(r+1)), r = 10^(X/10), smaller root."""
+    r = 10 ** (max_tilt_db / 10)
+    q = (r - 1) / (2 * (r + 1))
+    d = 1 - 4 * q * q * (1 + b * b)
+    lim = (1 - np.sqrt(np.maximum(d, 0))) / (2 * q)
+    return np.where(d > 0, lim, np.inf)
+
+
+def pan_kernel(sr, points, curve, center=1.0, level_bits=0.0, max_tilt_db=0.0):
     """Panorama kernel, length K = k_for(sr).
 
     Bins k = 0..K/2, f_k = k sr/K, phi = phase_curve(f_k) (degrees):
@@ -237,9 +248,14 @@ def pan_kernel(sr, points, curve, center=1.0):
     fk = k * sr / K
     rad = phase_curve(fk, points, curve, sr, K) * (np.pi / 180.0)
     sgn = np.where(k % 2 == 0, 1.0, -1.0)
-    H = (center * np.cos(rad) + 1j * np.sin(rad)) * sgn if center != 1 else np.exp(1j * rad) * sgn
-    H[0] = center * math.cos(rad[0])
-    H[-1] = center * math.cos(rad[-1]) * sgn[-1]
+    re = center * np.cos(rad)
+    if max_tilt_db > 0:                      # Max tilt: clamp the in-phase part per bin
+        g = 2.0 ** level_bits
+        lim = tilt_limit(g * re, g * np.sin(rad), max_tilt_db) / g
+        re = np.sign(re) * np.minimum(np.abs(re), lim)
+    H = (re + 1j * np.sin(rad)) * sgn if (center != 1 or max_tilt_db > 0) else np.exp(1j * rad) * sgn
+    H[0] = re[0]
+    H[-1] = re[-1] * sgn[-1]
     return np.fft.irfft(H, K) * blackman_periodic(K)
 
 
