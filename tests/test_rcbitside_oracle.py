@@ -34,33 +34,33 @@ def test_k_for():
 
 def test_zones_hold_angle():
     sr, K = 48000, 2048
-    f = np.array([300, 1000, 3500, 8000, 18000, 20], dtype=float)
+    # 200 Hz: below f_lo = 254.3 Hz of the 400 Hz border (16-bin floor W = 375 Hz)
+    f = np.array([200, 1000, 3500, 8000, 18000, 20], dtype=float)
     phi = O.phase_curve(f, DEFAULTS, "zones", sr, K)
     np.testing.assert_allclose(phi, [25, 60, 120, 160, 180, 25], rtol=0, atol=1e-12)
 
 
-def _edges(fb, delta, sr, K):
-    W = max(fb * (2 ** (1 / 12) - 2 ** (-1 / 12)), abs(delta) / 180 * 16 * sr / K)
+def _edges(fb, sr, K):
+    W = max(fb * (2 ** (1 / 12) - 2 ** (-1 / 12)), 16 * sr / K)
     flo = (-W + math.sqrt(W * W + 4 * fb * fb)) / 2
     return flo, flo + W
 
 
-def test_zones_border_geometric():
+def test_zones_border():
     sr, K = 48000, 2048
-    flo, fhi = _edges(400, 35, sr, K)
+    flo, fhi = _edges(400, sr, K)
     assert O.zone_edges(400, 35, sr, K) == pytest.approx((flo, fhi), abs=1e-9)
-    assert flo * fhi == pytest.approx(400 * 400, rel=1e-12)
-    phi = O.phase_curve(np.array([400.0]), DEFAULTS, "zones", sr, K)[0]
+    assert flo * fhi == pytest.approx(400 * 400, rel=1e-9)
+    phi = O.phase_curve(np.array([(flo + fhi) / 2]), DEFAULTS, "zones", sr, K)[0]
     assert phi == pytest.approx(42.5, abs=0.01)
     below = O.phase_curve(np.array([flo, flo * 0.99, 100.0]), DEFAULTS, "zones", sr, K)
     np.testing.assert_allclose(below, 25, rtol=0, atol=1e-12)
     above = O.phase_curve(np.array([fhi, fhi * 1.01, 1000.0]), DEFAULTS, "zones", sr, K)
     np.testing.assert_allclose(above, 60, rtol=0, atol=1e-12)
-    mid = O.phase_curve(np.array([math.sqrt(flo * 400)]), DEFAULTS, "zones", sr, K)[0]
-    assert 25 < mid < 60
     # big step at a low border: lower edge must stay above the 20 Hz point
-    flo120, _ = O.zone_edges(120, 180, sr, K)
+    flo120, fhi120 = O.zone_edges(120, 180, sr, K)
     assert flo120 > 20
+    assert flo120 * fhi120 == pytest.approx(120 * 120, rel=1e-9)
 
 
 def test_unsorted_points():
@@ -101,10 +101,7 @@ def test_angle_wrap():
 @pytest.mark.parametrize(
     "points,curve,tol",
     [
-        pytest.param(DEFAULTS, "zones", 0.1, marks=pytest.mark.xfail(strict=True, reason=(
-            "SPEC BOUND NOT MET: 0.178 dB dip at 398 Hz (44.1k: 0.176 dB). 400 Hz border, "
-            "delta 35 deg -> W = 72.9 Hz = 3.1 bins; curvature ~ delta/W^2 too high for the "
-            "Blackman window. W >= 16 bins for every border gives 0.037 dB."))),
+        (DEFAULTS, "zones", 0.1),
         (AIR, "zones", 0.5),
         (AIR, "smooth", 0.5),
     ],
@@ -119,10 +116,6 @@ def test_kernel_unity_per_bin(sr, points, curve, tol):
     assert worst <= tol, f"worst {worst:.4f} dB at {f[np.argmax(np.abs(db))]:.1f} Hz"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "SPEC BOUND NOT MET: -0.705 dB at 102.5 Hz (44.1k: -0.665 dB); hole is -4.44 dB at 20.5 Hz. "
-    "120 Hz border, delta 180 -> W = 375 Hz, f_lo = 35.1, f_hi = 410.1: log-f raised cosine "
-    "is steep in Hz near f_lo. Linear-f v = (f - f_lo)/W gives 0.330 dB."))
 def test_low_border_no_hole():
     sr = 48000
     pts = [(20, 90), (120, -90), (2000, 90), (6000, -90), (11000, 90)]

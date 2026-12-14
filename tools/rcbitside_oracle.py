@@ -75,30 +75,29 @@ def unwrapped_angles(pts):
 
 
 def zone_edges(f_b, delta, sr, K):
-    """Transition edges of a zone border at f_b with unwrapped step delta (deg).
+    """Transition edges of a zone border at f_b (delta is accepted but unused).
 
-    W    = max(f_b*(2^(1/12) - 2^(-1/12)), (|delta|/180) * 16 * sr / K)   [Hz]
+    W    = max(f_b*(2^(1/12) - 2^(-1/12)), 16 * sr / K)   [Hz]  (16-bin floor)
     f_lo = (-W + sqrt(W^2 + 4 f_b^2)) / 2
     f_hi = f_lo + W                     (so f_lo * f_hi = f_b^2)
     """
     f_b = float(f_b)
-    W = max(f_b * (2.0 ** (1.0 / 12.0) - 2.0 ** (-1.0 / 12.0)),
-            (abs(delta) / 180.0) * 16.0 * sr / K)
+    W = max(f_b * (2.0 ** (1.0 / 12.0) - 2.0 ** (-1.0 / 12.0)), 16.0 * sr / K)
     f_lo = (-W + math.sqrt(W * W + 4.0 * f_b * f_b)) / 2.0
     return f_lo, f_lo + W
 
 
 def zone_s(f, f_lo, f_hi):
-    """Raised-cosine step in log f.
+    """Raised-cosine step, LINEAR in f.
 
-    s = 0 for f <= f_lo (and for f <= 0), 1 for f >= f_hi, else
-    s = (1 - cos(pi*v))/2 with v = ln(f/f_lo) / ln(f_hi/f_lo).
+    s = 0 for f <= f_lo, 1 for f >= f_hi, else
+    s = (1 - cos(pi*v))/2 with v = (f - f_lo) / (f_hi - f_lo)   (f_hi - f_lo = W).
     """
     f = np.asarray(f, dtype=float)
     s = np.zeros_like(f)
     s[f >= f_hi] = 1.0
-    mid = (f > f_lo) & (f < f_hi) & (f > 0)
-    v = np.log(f[mid] / f_lo) / math.log(f_hi / f_lo)
+    mid = (f > f_lo) & (f < f_hi)
+    v = (f[mid] - f_lo) / (f_hi - f_lo)
     s[mid] = (1.0 - np.cos(np.pi * v)) / 2.0
     return s
 
