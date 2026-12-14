@@ -46,18 +46,87 @@ DRY_L = 0 * SLOT;
 DRY_R = 1 * SLOT;
 freembuf(64 * SLOT);
 
+// Width rings: Mid before the Width delay, one per Side HP variant (Off, 150, 300, 500 Hz
+// causal LR4); all variants are always written while Width is on, so a switch only
+// crossfades two rings that both hold valid history.
+W_RING = 2 * SLOT;                  // + v*SLOT, v = 0..3
+// slots 6.. are used by the FFT engine (Task 3)
+
 K = srate <= 48000 ? 2048 : srate <= 96000 ? 4096 : 8192;
 LAT = 2 * K + K / 2;
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 wp = 0;
+RAMP = floor(0.005 * srate + 0.5);  // every ramp / crossfade: 5 ms linear
+
+// ---- linear 5 ms ramp of a value: value(i) = from + (to - from) * i / RAMP, i = 1..RAMP,
+// then exactly `to` (so a resting level is exactly 2^bits).
+function ramp_set(to) instance(v, from, target, i) (
+  to != target ? ( from = v; target = to; i = 0; );
+);
+function ramp_tick() instance(v, from, target, i) (
+  i < RAMP ? ( i += 1; v = i >= RAMP ? target : from + (target - from) * i / RAMP; );
+  v;
+);
+function ramp_jump(to) instance(v, from, target, i) ( v = from = target = to; i = RAMP; );
+
+// ---- RBJ Butterworth high-pass biquad (Q = 1/sqrt 2); LR4 = two in cascade
+function bq_hp(fc) instance(b0, b1, b2, a1, a2, x1, x2, y1, y2) local(w, al, c, a0) (
+  w = 2 * $pi * fc / srate; c = cos(w); al = sin(w) / (2 * sqrt(0.5));
+  a0 = 1 + al;
+  b0 = (1 + c) / 2 / a0; b1 = -(1 + c) / a0; b2 = b0;
+  a1 = -2 * c / a0; a2 = (1 - al) / a0;
+  x1 = x2 = y1 = y2 = 0;
+);
+function bq(x) instance(b0, b1, b2, a1, a2, x1, x2, y1, y2) local(y) (
+  y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+  x2 = x1; x1 = x; y2 = y1; y1 = y;
+  y;
+);
+hp150a.bq_hp(150); hp150b.bq_hp(150);
+hp300a.bq_hp(300); hp300b.bq_hp(300);
+hp500a.bq_hp(500); hp500b.bq_hp(500);
+
+function width_targets() (
+  D_new = floor(slider3 * srate / 1000 + 0.5);
+  w_var_new = slider5;               // TODO Task 3: Linear type reads the engine ring
+  gw.ramp_set(slider1 ? (slider4 ? -1 : 1) * 2 ^ slider2 : 0);
+);
+// delay / variant crossfade state: old tap (D_old, w_var_old) -> new tap over RAMP samples
+function tap_update() (
+  (D_new != D || w_var_new != w_var) && xf_i >= RAMP ? (
+    D_old = D; w_var_old = w_var; D = D_new; w_var = w_var_new; xf_i = 0;
+  );
+);
+D = D_old = floor(slider3 * srate / 1000 + 0.5);
+w_var = w_var_old = 0; xf_i = RAMP;
+width_targets();
+gw.ramp_jump(gw.target);
+D = D_old = D_new; w_var = w_var_old = w_var_new;
 
 @slider
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
+width_targets();
 
 @sample
 DRY_L[wp] = spl0; DRY_R[wp] = spl1;
 rp = (wp - LAT) & RMASK;
-s_add = 0;
+
+// ---- part 1: Width = g_w * HP{M}[n - LAT - D]
+m_in = (spl0 + spl1) / 2;
+W_RING[wp] = m_in;                   // the HP variants always run (6 biquads), so any
+(W_RING + SLOT)[wp] = hp150b.bq(hp150a.bq(m_in));        // switch finds valid history
+(W_RING + 2 * SLOT)[wp] = hp300b.bq(hp300a.bq(m_in));
+(W_RING + 3 * SLOT)[wp] = hp500b.bq(hp500a.bq(m_in));
+tap_update();
+s_w = (W_RING + w_var * SLOT)[(wp - LAT - D) & RMASK];
+xf_i < RAMP ? (
+  xf_i += 1;
+  s_w = (W_RING + w_var_old * SLOT)[(wp - LAT - D_old) & RMASK] * (1 - xf_i / RAMP) + s_w * (xf_i / RAMP);
+);
+g_w = gw.ramp_tick();
+s_w *= g_w;
+
+s_add = s_w;
 spl0 = DRY_L[rp] + s_add;
 spl1 = DRY_R[rp] - s_add;
 wp = (wp + 1) & RMASK;
