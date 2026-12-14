@@ -56,6 +56,8 @@ K = srate <= 48000 ? 2048 : srate <= 96000 ? 4096 : 8192;
 LAT = 2 * K + K / 2;
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 wp = 0; cnt = 0; hp_was = 0; hp_from = 0;
+MT_A = 1 - exp(-4 / (0.3 * srate));     // 300 ms, updated every 4th sample
+mt_mm = mt_ss = mt_ll = mt_rr = mt_lr = 0;
 RAMP = floor(0.005 * srate + 0.5);  // every ramp / crossfade: 5 ms linear
 
 // ---- linear 5 ms ramp of a value: value(i) = from + (to - from) * i / RAMP, i = 1..RAMP,
@@ -467,10 +469,26 @@ build_all_now();
 pdc_delay = LAT; pdc_bot_ch = 0; pdc_top_ch = 2;
 width_targets();
 // before any audio the kernels are built whole (valid while stopped); afterwards @block
+// meter readouts (dB floors at -150)
+m_sm_db = 10 * log10(max(mt_ss, 0.000000000000001 * max(mt_mm, 0.000000000000001)) / max(mt_mm, 0.000000000000001));
+m_stmono_db = 10 * log10(max(mt_ll + mt_rr, 0.000000000000001) / max(2 * mt_mm, 0.000000000000001));
+m_corr = mt_lr / sqrt(max(mt_ll * mt_rr, 0.000000000000000000000000000001));
+lt_time = slider40 && slider43 == 0 && slider41 != 0;
+m_mono_exact = !(lt_time && lt_d > 0);
+m_comb_notch_hz = lt_time ? 1000 / (2 * abs(slider41)) : 0;
+m_comb_500_db = lt_time ? 20 * log10(abs(cos($pi * 500 * abs(slider41) / 1000))) : 0;
 // builds them in stages and the engine moves toward the sliders one hop at a time
 cnt == 0 ? ( pan_targets_to_engine(); build_all_now(); );
 
 @block
+// meter readouts (dB floors at -150)
+m_sm_db = 10 * log10(max(mt_ss, 0.000000000000001 * max(mt_mm, 0.000000000000001)) / max(mt_mm, 0.000000000000001));
+m_stmono_db = 10 * log10(max(mt_ll + mt_rr, 0.000000000000001) / max(2 * mt_mm, 0.000000000000001));
+m_corr = mt_lr / sqrt(max(mt_ll * mt_rr, 0.000000000000000000000000000001));
+lt_time = slider40 && slider43 == 0 && slider41 != 0;
+m_mono_exact = !(lt_time && lt_d > 0);
+m_comb_notch_hz = lt_time ? 1000 / (2 * abs(slider41)) : 0;
+m_comb_500_db = lt_time ? 20 * log10(abs(cos($pi * 500 * abs(slider41) / 1000))) : 0;
 // D3: a fixed share of a build per block, proportional to the block length, so a build
 // finishes within half a hop at any block size and rate
 b_left = 0;
@@ -560,6 +578,16 @@ lt_xf < RAMP ? (
 lt_busy = lt_d != 0 || lt_xf < RAMP;
 spl0 = DRY_L[rp] + s_add + lt_add_l;
 spl1 = DRY_R[rp] - s_add + lt_add_r;
+);
+
+// ---- meters: one-pole averages (300 ms) of the output, updated every 4th sample
+(cnt & 3) == 0 ? (
+  mt_m = (spl0 + spl1) / 2; mt_s = (spl0 - spl1) / 2;
+  mt_mm += MT_A * (mt_m * mt_m - mt_mm);
+  mt_ss += MT_A * (mt_s * mt_s - mt_ss);
+  mt_ll += MT_A * (spl0 * spl0 - mt_ll);
+  mt_rr += MT_A * (spl1 * spl1 - mt_rr);
+  mt_lr += MT_A * (spl0 * spl1 - mt_lr);
 );
 cnt += 1;
 hop_pos += 1; hop_pos >= K ? hop_pos = 0;
