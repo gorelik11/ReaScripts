@@ -778,25 +778,46 @@ function gui_fstep(i, dir) local(f, nf) (
   nf != f ? gui_set(21 + 2 * i, nf);
 );
 function gui_aset(i, a) ( a = min(180, max(-180, floor(a + 0.5))); a != gui_pa(i) ? gui_set(22 + 2 * i, a); );
-function gui_preset(which) local(i) (
-  i = 0; loop(5,
-    gui_set(21 + 2 * i, i == 0 ? 20 : i == 1 ? 400 : i == 2 ? 2000 : i == 3 ? 6000 : 11000);
-    gui_set(22 + 2 * i, which == 1 ? (i == 0 ? 25 : i == 1 ? 60 : i == 2 ? 120 : i == 3 ? 160 : 180)
-                                   : (i & 1 ? -90 : 90));
-    i += 1;
-  );
-  gui_set(12, 0);
+// ---- Panorama presets (menu): psychoacoustic positions.  Points always at 20 / 400 / 2k /
+// 6k / 11k Hz; bass stays near 90 deg (no lean), the lean grows toward the highs as the
+// head-shadow ILD does.  Table at gui_ptab: per preset n (1..8) curve, then 5 angles.
+function gui_pdef(n, c, a0, a1, a2, a3, a4) local(t) (
+  t = gui_ptab + 6 * n; t[0] = c; t[1] = a0; t[2] = a1; t[3] = a2; t[4] = a3; t[5] = a4;
 );
-// 1 when the points and curve are exactly preset `which`
-function gui_is_preset(which) local(i, ok) (
-  ok = slider12 == 0;
-  i = 0; loop(5,
-    gui_pf(i) != (i == 0 ? 20 : i == 1 ? 400 : i == 2 ? 2000 : i == 3 ? 6000 : 11000) ? ok = 0;
-    gui_pa(i) != (which == 1 ? (i == 0 ? 25 : i == 1 ? 60 : i == 2 ? 120 : i == 3 ? 160 : 180)
-                             : (i & 1 ? -90 : 90)) ? ok = 0;
-    i += 1;
+function gui_pfreq(i) ( i == 0 ? 20 : i == 1 ? 400 : i == 2 ? 2000 : i == 3 ? 6000 : 11000 );
+function gui_pname(n) (
+  n == 1 ? "Front" : n == 2 ? "Overhead" : n == 3 ? "Left 45\xc2\xb0" : n == 4 ? "Right 45\xc2\xb0"
+  : n == 5 ? "Left ear" : n == 6 ? "Right ear" : n == 7 ? "Stage spread" : n == 8 ? "ChatGPT map" : "custom";
+);
+function gui_pfull(n) (
+  n == 1 ? "Front (wide phantom centre)" : n == 2 ? "Overhead (\xc2\xb1" "90 Air)"
+  : n == 3 ? "Left 45\xc2\xb0" : n == 4 ? "Right 45\xc2\xb0"
+  : n == 5 ? "Left ear (90\xc2\xb0 left)" : n == 6 ? "Right ear (90\xc2\xb0 right)"
+  : n == 7 ? "Stage spread (bands across the stage)" : "ChatGPT map (low left \xe2\x86\x92 high right)";
+);
+// writes exactly sliders 21..30 and 12 (Panorama points and curve), nothing else
+function gui_preset_apply(n) local(i, t) (
+  n >= 1 && n <= 8 ? (
+    t = gui_ptab + 6 * n;
+    i = 0; loop(5,
+      gui_set(21 + 2 * i, gui_pfreq(i));
+      gui_set(22 + 2 * i, t[1 + i]);
+      i += 1;
+    );
+    gui_set(12, t[0]);
   );
-  ok;
+);
+// preset n whose values the sliders hold exactly, else 0
+function gui_preset_match() local(n, i, t, ok, hit) (
+  hit = 0;
+  n = 1; loop(8,
+    t = gui_ptab + 6 * n;
+    ok = slider12 == t[0];
+    i = 0; loop(5, gui_pf(i) != gui_pfreq(i) || gui_pa(i) != t[1 + i] ? ok = 0; i += 1; );
+    ok && !hit ? hit = n;
+    n += 1;
+  );
+  hit;
 );
 
 // number formatting with a real minus sign
@@ -1091,11 +1112,35 @@ gfx_set(0.043, 0.051, 0.063, 1); gfx_rect(0, 0, gfx_w, gfx_h, 1);
 gfx_setfont(4); gfx_set(0.93, 0.95, 0.98, 1); gui_txt(18, 12, 200, 26, "RCBitSide", 4);
 gfx_setfont(3); gfx_set(0.42, 0.47, 0.54, 1);
 gui_txt(126, 14, 360, 26, "1.0   mono-safe Side  \xc2\xb7  width  \xc2\xb7  panorama  \xc2\xb7  low ITD", 4);
-gfx_setfont(3); gfx_set(0.42, 0.47, 0.54, 1); gui_txt(586, 12, 50, 26, "presets", 6);
-gui_btn(646, 12, 116, 26, "ChatGPT map", gui_is_preset(1)) ? gui_preset(1);
-gui_btn(770, 12, 112, 26, "\xc2\xb1" "90 Air", gui_is_preset(2)) ? gui_preset(2);
-gui_gpt_x = gui_tx(646 + 58); gui_gpt_y = gui_ty(12 + 13);
-gui_air_x = gui_tx(770 + 56); gui_air_y = gui_ty(12 + 13);
+gui_ptab = gui_m + 1400;
+gui_pdef(1, 1, 90, 80, 100, 85, 95);          // Front (wide phantom centre)
+gui_pdef(2, 0, 90, -90, 90, -90, 90);         // Overhead (+-90 Air)
+gui_pdef(3, 1, 90, 75, 55, 40, 35);           // Left 45
+gui_pdef(4, 1, 90, 105, 125, 140, 145);       // Right 45
+gui_pdef(5, 1, 80, 55, 25, 10, 5);            // Left ear
+gui_pdef(6, 1, 100, 125, 155, 170, 175);      // Right ear
+gui_pdef(7, 0, 90, 60, 120, 40, 140);         // Stage spread
+gui_pdef(8, 0, 25, 60, 120, 160, 180);        // ChatGPT map
+gui_pre_match = gui_preset_match();
+gfx_setfont(1); gui_pre_match ? gfx_set(0.70, 0.75, 0.82, 1) : gfx_set(0.50, 0.55, 0.62, 1);
+gui_txt(600, 12, 160, 26, gui_pname(gui_pre_match), 6);
+gfx_measurestr(gui_pname(gui_pre_match), gui_tw, gui_th);
+gfx_setfont(3); gfx_set(0.42, 0.47, 0.54, 1);
+gui_txt(480, 12, 274 - gui_tw / gui_s, 26, "Panorama:", 6);
+gui_btn(770, 12, 112, 26, "Presets \xe2\x96\xbe", 0) ? (
+  // menu: greyed hint line (item 1), then the presets (items 2..9; separators do not count)
+  strcpy(#gui_menu, "#lean grows with frequency, like head shadow||");
+  gui_i = 1; loop(8,
+    gui_i == gui_pre_match ? strcat(#gui_menu, "!");
+    strcat(#gui_menu, gui_pfull(gui_i));
+    gui_i < 8 ? strcat(#gui_menu, gui_i == 2 || gui_i == 6 ? "||" : "|");
+    gui_i += 1;
+  );
+  gfx_x = gui_tx(770); gfx_y = gui_ty(38);
+  gui_mr = gfx_showmenu(#gui_menu);
+  gui_mr >= 2 && gui_mr <= 9 ? gui_preset_apply(gui_mr - 1);
+);
+gui_pre_x = gui_tx(770 + 56); gui_pre_y = gui_ty(12 + 13);
 
 // ---- panels
 gui_panel(16, 50, 240, 542);
@@ -1246,34 +1291,70 @@ slider41 != 0 ? (
 );
 gui_al = gui_al_h;
 
-// points on the arc; label = frequency line(s) + angle, pushed away from the arc.  Points
-// on the same spot share one label: their frequencies stacked, the angle once.
-function gui_same(i, j) ( abs(gui_pxa[j] - gui_pxa[i]) < 10 && abs(gui_pya[j] - gui_pya[i]) < 10; );
+// points on the arc; label = frequency + angle, pushed away from the arc.  Points close
+// together share one label block: same angle -> frequencies stacked and the angle once;
+// different angles -> one "freq  angle" line each (two columns from 3 points on).
+function gui_near(i, j) ( (gui_pxa[j] - gui_pxa[i]) ^ 2 + (gui_pya[j] - gui_pya[i]) ^ 2 < 28 * 28; );
+gui_grp = gui_m + 1460;
+gui_i = 0; loop(5, gui_grp[gui_i] = -1; gui_i += 1; );
+gui_i = 0; loop(5,
+  gui_grp[gui_i] < 0 ? (
+    gui_grp[gui_i] = gui_i;
+    gui_j = gui_i + 1; loop(4 - gui_i, gui_grp[gui_j] < 0 && gui_near(gui_i, gui_j) ? gui_grp[gui_j] = gui_i; gui_j += 1; );
+  );
+  gui_i += 1;
+);
 gfx_setfont(3);
 gui_i = 0; loop(5,
-  gui_lead = 1; gui_j = 0; loop(gui_i, gui_same(gui_i, gui_j) ? gui_lead = 0; gui_j += 1; );
-  gui_lead ? (
-    gui_n = 0; gui_j = gui_i + 1; loop(4 - gui_i, gui_same(gui_i, gui_j) ? gui_n += 1; gui_j += 1; );
-    gui_a = gui_pa(gui_i); gui_b = abs(gui_a) * $pi / 180;
-    gui_rr = gui_a >= 0 ? gui_rout + 24 + 18 * abs(cos(gui_b)) + 6.5 * gui_n : gui_rin - 26 - 6.5 * gui_n;
-    gui_wm = 0; gui_j = gui_i; loop(5 - gui_i,
-      gui_j == gui_i || gui_same(gui_i, gui_j) ? (
-        gfx_measurestr(gui_fmt_hz(gui_pf(gui_j)), gui_tw, gui_th); gui_wm = max(gui_wm, gui_tw / gui_s);
-      );
-      gui_j += 1;
-    );
-    gui_wm = gui_wm / 2 + 2;
-    gui_lx = min(668 - gui_wm, max(272 + gui_wm, gui_cx - gui_rr * cos(gui_b)));
-    gui_ly = gui_cy - gui_rr * sin(gui_b) - 6.5 * (gui_n + 1);
+  gui_grp[gui_i] == gui_i ? (
+    gui_a = gui_pa(gui_i);
+    gui_cnt = 0; gui_same_a = 1; gui_mx2 = 0; gui_my2 = 0; gui_wm = 0;
     gui_j = gui_i; loop(5 - gui_i,
-      gui_j == gui_i || gui_same(gui_i, gui_j) ? (
-        gui_fcol(gui_pf(gui_j), 1); gui_txt(gui_lx - 42, gui_ly, 84, 13, gui_fmt_hz(gui_pf(gui_j)), 5);
-        gui_ly += 13;
+      gui_grp[gui_j] == gui_i ? (
+        gui_cnt += 1; gui_mx2 += gui_pxa[gui_j]; gui_my2 += gui_pya[gui_j];
+        gui_pa(gui_j) != gui_a ? gui_same_a = 0;
       );
       gui_j += 1;
     );
-    sprintf(#gui_v, "%s%d\xc2\xb0", gui_sg(gui_a), abs(gui_a));
-    gui_col(0.80, 0.83, 0.88); gui_txt(gui_lx - 42, gui_ly, 84, 13, #gui_v, 5);
+    gui_mx2 /= gui_cnt; gui_my2 /= gui_cnt;
+    gui_cols = !gui_same_a && gui_cnt >= 3 ? 2 : 1;
+    gui_rows = gui_same_a ? gui_cnt + 1 : ceil(gui_cnt / gui_cols);
+    // widest line
+    gui_j = gui_i; loop(5 - gui_i,
+      gui_grp[gui_j] == gui_i ? (
+        gui_same_a ? strcpy(#gui_v, gui_fmt_hz(gui_pf(gui_j)))
+                   : sprintf(#gui_v, "%s  %s%d\xc2\xb0", gui_fmt_hz(gui_pf(gui_j)), gui_sg(gui_pa(gui_j)), abs(gui_pa(gui_j)));
+        gfx_measurestr(#gui_v, gui_tw, gui_th); gui_wm = max(gui_wm, gui_tw / gui_s);
+      );
+      gui_j += 1;
+    );
+    gui_cw = gui_wm + 8;                                    // column width
+    gui_b = atan2(gui_cy - gui_my2, abs(gui_cx - gui_mx2) < 0.001 ? 0.001 : gui_cx - gui_mx2);
+    gui_b = gui_b < 0 ? 0 : gui_b;                          // 0 = left, pi = right, pi/2 = top
+    gui_rr = gui_a >= 0 ? gui_rout + 24 + 18 * abs(cos(gui_b)) + 6.5 * (gui_rows - 2)
+                        : gui_rin - 26 - 6.5 * (gui_rows - 2);
+    gui_hw = gui_cols * gui_cw / 2;
+    gui_lx = min(668 - gui_hw, max(272 + gui_hw, gui_cx - gui_rr * cos(gui_b)));
+    gui_ly = max(102, gui_cy - gui_rr * sin(gui_b) - 6.5 * gui_rows);
+    // near the ends of the arc there is no room outside: put the block inside, beside the points
+    gui_a >= 0 && gui_b < 0.38 ? ( gui_lx = gui_mx2 + 14 + gui_hw; gui_ly = gui_my2 - 6.5 * gui_rows; );
+    gui_a >= 0 && gui_b > $pi - 0.38 ? ( gui_lx = gui_mx2 - 14 - gui_hw; gui_ly = gui_my2 - 6.5 * gui_rows; );
+    gui_k = 0;
+    gui_j = gui_i; loop(5 - gui_i,
+      gui_grp[gui_j] == gui_i ? (
+        gui_same_a ? strcpy(#gui_v, gui_fmt_hz(gui_pf(gui_j)))
+                   : sprintf(#gui_v, "%s  %s%d\xc2\xb0", gui_fmt_hz(gui_pf(gui_j)), gui_sg(gui_pa(gui_j)), abs(gui_pa(gui_j)));
+        gui_x = gui_lx - gui_hw + (gui_k % gui_cols) * gui_cw;
+        gui_y = gui_ly + floor(gui_k / gui_cols) * 13;
+        gui_fcol(gui_pf(gui_j), 1); gui_txt(gui_x, gui_y, gui_cw, 13, #gui_v, 5);
+        gui_k += 1;
+      );
+      gui_j += 1;
+    );
+    gui_same_a ? (
+      sprintf(#gui_v, "%s%d\xc2\xb0", gui_sg(gui_a), abs(gui_a));
+      gui_col(0.80, 0.83, 0.88); gui_txt(gui_lx - gui_hw, gui_ly + gui_cnt * 13, 2 * gui_hw, 13, #gui_v, 5);
+    );
   );
   gui_i += 1;
 );
@@ -1406,7 +1487,7 @@ gui_hs(11, 282, 506, 106, "Level", -12, 0, 20, -2.5, 0);
 gui_trk(282, 506, 106); gui_plev_x0 = gui_wx0; gui_plev_x1 = gui_wx1;
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 gui_txt(282, 539, 106, 12, "Side amount", 4);
-sprintf(#gui_v, "%s%.2f dB", gui_sg(slider11), abs(slider11) * 6.0206);
+sprintf(#gui_v, "%s%.1f dB", gui_sg(slider11), abs(slider11) * 6.0206);
 gui_txt(282, 539, 106, 12, #gui_v, 6);
 // Low cut of the Panorama Side (like Width's Side HP; zero phase, mono exact)
 gfx_setfont(3); gui_col(0.55, 0.60, 0.67); gui_txt(282, 556, 106, 12, "Low cut", 4);

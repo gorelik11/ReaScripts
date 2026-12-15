@@ -123,6 +123,26 @@ def test_section_checkbox_toggles(n, name):
     assert h.read_var(f"slider{n}") == v0
 
 
+# Presets menu: (name shown, curve 0 Zones / 1 Smooth, angles); frequencies always FREQS
+PRESETS = [
+    ("Front", 1, [90, 80, 100, 85, 95]),
+    ("Overhead", 0, [90, -90, 90, -90, 90]),
+    ("Left 45\u00b0", 1, [90, 75, 55, 40, 35]),
+    ("Right 45\u00b0", 1, [90, 105, 125, 140, 145]),
+    ("Left ear", 1, [80, 55, 25, 10, 5]),
+    ("Right ear", 1, [100, 125, 155, 170, 175]),
+    ("Stage spread", 0, [90, 60, 120, 40, 140]),
+    ("ChatGPT map", 0, [25, 60, 120, 160, 180]),
+]
+
+
+def pick(h, n):
+    """Open the Presets menu and choose preset n (1-based).  Menu item 1 is the greyed hint
+    line; separators do not count (REAPER gfx_showmenu numbering), so preset n = item n+1."""
+    h.menu_answer = n + 1
+    h.click(var(h, "gui_pre_x"), var(h, "gui_pre_y"))
+
+
 def test_preset_button():
     h = host()
     blocks(h, 1)
@@ -130,7 +150,7 @@ def test_preset_button():
     h.automations()
     kg0 = var(h, "kern_gen")
     old = [h.read_var(f"slider{22 + 2 * i}") for i in range(5)]
-    h.click(var(h, "gui_air_x"), var(h, "gui_air_y"))
+    pick(h, 2)                                        # Overhead (±90 Air)
     for i in range(5):
         assert h.read_var(f"slider{21 + 2 * i}") == FREQS[i]
         assert h.read_var(f"slider{22 + 2 * i}") == AIR[i]
@@ -142,7 +162,7 @@ def test_preset_button():
     blocks(h, 4 * (hops + 4))
     assert var(h, "kern_gen") - kg0 == hops
 
-    h.click(var(h, "gui_gpt_x"), var(h, "gui_gpt_y"))
+    pick(h, 8)                                        # ChatGPT map
     for i in range(5):
         assert h.read_var(f"slider{21 + 2 * i}") == FREQS[i]
         assert h.read_var(f"slider{22 + 2 * i}") == CHATGPT[i]
@@ -203,10 +223,12 @@ def test_rpl_presets():
                                      for i in range(st.slider_count)}
     finally:
         L.ysfx_bank_free(p)
-    assert set(got) == {"ChatGPT map", "±90 Air"}
-    for name, angles in (("ChatGPT map", CHATGPT), ("±90 Air", AIR)):
+    # the same Panorama maps as the GUI's Presets menu (Overhead is named ±90 Air there)
+    want = {("±90 Air" if n == "Overhead" else n): (c, a) for n, c, a in PRESETS}
+    assert set(got) == set(want)
+    for name, (curve, angles) in want.items():
         s = got[name]
-        assert s[10] == 1 and s[12] == 0 and s[1] == 1 and s[2] == -2.5 and s[40] == 0
+        assert s[10] == 1 and s[12] == curve and s[1] == 1 and s[2] == -2.5 and s[40] == 0
         for i in range(5):
             assert s[21 + 2 * i] == FREQS[i] and s[22 + 2 * i] == angles[i]
 
@@ -644,3 +666,50 @@ def test_lr_curves_with_low_cut(lc, level, center, tilt, size):
         assert np.max(np.abs(gl - gr)) <= tilt + 1e-9
     if fc >= 300:
         assert abs(gl[0]) < 0.01 and abs(gr[0]) < 0.01          # 20 Hz: Side cut, both ~0 dB
+
+
+
+@pytest.mark.parametrize("n", range(1, 9))
+def test_preset_menu_item(n):
+    name, curve, angles = PRESETS[n - 1]
+    h = host()
+    # start from something that matches no preset, so every slider really changes
+    for i in range(5):
+        h.host_slider(21 + 2 * i, 1000 + i)
+        h.host_slider(22 + 2 * i, -7)
+    h.host_slider(12, 1 - curve)
+    h.gfx_frame(-1, -1)
+    h.automations()
+    assert h.read_var("gui_pre_match") == 0
+    pick(h, n)
+    menu = h.menus[-1]
+    assert menu.startswith("#") and "Front (wide phantom centre)" in menu and "ChatGPT map" in menu
+    for i in range(5):
+        assert h.read_var(f"slider{21 + 2 * i}") == FREQS[i]
+        assert h.read_var(f"slider{22 + 2 * i}") == angles[i]
+    assert h.read_var("slider12") == curve
+    assert h.automations() == set(range(21, 31)) | {12}
+    h.gfx_frame(-1, -1)
+    assert h.read_var("gui_pre_match") == n
+
+
+def test_preset_apply_direct_and_dismiss():
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.menu_answer = 0                                  # menu dismissed: nothing changes
+    h.automations()
+    h.click(var(h, "gui_pre_x"), var(h, "gui_pre_y"))
+    assert len(h.menus) == 1 and h.automations() == set()
+    h.menu_answer = 1                                  # the greyed hint line: nothing changes
+    h.click(var(h, "gui_pre_x"), var(h, "gui_pre_y"))
+    assert h.automations() == set()
+    # default = ChatGPT map; the current preset is ticked in the menu
+    assert "!ChatGPT map" in h.menus[-1]
+    h.host_slider(24, 61)
+    h.gfx_frame(-1, -1)
+    assert h.read_var("gui_pre_match") == 0           # custom
+
+
+def test_old_preset_buttons_removed():
+    src = PLUGIN.read_text(encoding="utf-8")
+    assert "gui_gpt_x" not in src and "gui_air_x" not in src
