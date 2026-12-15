@@ -144,10 +144,24 @@ g = 2^Level, c = Center. Składnik sin φ to „przestrzeń”, c·cos φ to „
   oryginału, czyli gdzie obraz naprawdę się przechyla. Gdy Max tilt jest włączony, dozwolone
   pasmo (|L − R| ≤ X dB) jest zaznaczone cieniowaną wstęgą.
 
-Presety (przyciski u góry okna i lista presetów REAPER-a):
+Presety (menu **Presets ▾** u góry okna; zmieniają tylko mapę Panoramy — punkty i krzywą).
+Częstotliwości zawsze 20/400/2000/6000/11000 Hz. Kąty na łuku (0° = lewo, 90° = środek/przestrzeń,
+180° = prawo). W pozycjach bocznych bas zostaje blisko 90° (bez przechyłu), a przechył rośnie ku
+górze — tak działa cień głowy: głowa zasłania wysokie częstotliwości, nie niskie.
 
-- **ChatGPT map** — 20/400/2000/6000/11000 Hz, kąty 25/60/120/160/180 (mapa domyślna).
-- **±90 Air** — te same częstotliwości, kąty +90/−90/+90/−90/+90: obraz w środku, „nad głową”.
+| Preset | Krzywa | Kąty | Gdzie słychać |
+|---|---|---|---|
+| **Front** | Smooth | 90/80/100/85/95 | szeroki środek fantomowy, z przodu |
+| **Overhead (±90 Air)** | Zones | +90/−90/+90/−90/+90 | w środku, „nad głową”, powietrze |
+| **Left 45°** | Smooth | 90/75/55/40/35 | z przodu po lewej |
+| **Right 45°** | Smooth | 90/105/125/140/145 | z przodu po prawej |
+| **Left ear** | Smooth | 80/55/25/10/5 | mocno w lewo, przy samym uchu |
+| **Right ear** | Smooth | 100/125/155/170/175 | mocno w prawo, przy samym uchu |
+| **Stage spread** | Zones | 90/60/120/40/140 | pasma rozłożone na scenie |
+| **ChatGPT map** | Zones | 25/60/120/160/180 | dół w lewo, góra w prawo (domyślna) |
+
+Przy domyślnym Level (−2,5 bita) rzeczywista różnica L/R w pozycjach bocznych jest niewielka — od
++0,3 dB przy 100 Hz do +2,5 dB (45°) albo +3 dB (przy uchu) przy 12 kHz; resztę robi faza.
 
 Ruch punktów **słychać od razu** i można go automatyzować. Wtyczka zmienia fazę w każdym
 paśmie najwyżej o 20° na blok przetwarzania (ok. 43 ms), więc każdy ruch — kąt, częstotliwość
@@ -216,7 +230,7 @@ Wskazówka dla cienia głowy: Left albo Right, 1,5–4 kHz, −0,5 bita.
 
 1. Width On, Level −2,5 bita, Delay 15 ms — to już działa.
 2. Jeśli bas ucieka w bok: Side HP 150 albo 300 Hz (Width) i Low cut (Panorama).
-3. Dla bardziej „otwartego” obrazu: Panorama On, preset **±90 Air** albo **ChatGPT map**,
+3. Dla bardziej „otwartego” obrazu: Panorama On, preset z **Presets ▾** (np. **Front** albo **Overhead**),
    poziom −2,5 bita; obie części się sumują.
 4. Bas w jedną stronę: Low ITD, tryb **Phase**, np. −0,5 ms (lewo).
 5. Jeśli obraz realnie ucieka w bok (BALANCE ≠ 0): zmniejsz **Center** albo ustaw

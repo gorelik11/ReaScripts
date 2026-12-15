@@ -142,11 +142,24 @@ where g = 2^Level and c = Center. The term sin φ is the "space" ingredient, c·
   the picture really leans. When Max tilt is on, the allowed band (|L − R| ≤ X dB) is drawn
   as a shaded strip.
 
-Presets (buttons at the top of the window and in REAPER's preset list):
+Presets (the **Presets ▾** menu at the top of the window; they change only the Panorama map —
+points and curve). All use 20/400/2000/6000/11000 Hz. Angles are on the arc (0° = left,
+90° = centre/space, 180° = right). In the side positions the bass stays near 90° (no lean) and the
+lean grows toward the highs — the way head shadow works: the head blocks high frequencies, not low ones.
 
-- **ChatGPT map** — 20/400/2000/6000/11000 Hz, angles 25/60/120/160/180 (the default map).
-- **±90 Air** — the same frequencies, angles +90/−90/+90/−90/+90: the picture stays centred,
-  "above the head".
+| Preset | Curve | Angles | Where you hear it |
+|---|---|---|---|
+| **Front** | Smooth | 90/80/100/85/95 | wide phantom centre, in front |
+| **Overhead (±90 Air)** | Zones | +90/−90/+90/−90/+90 | centred, "above the head", airy |
+| **Left 45°** | Smooth | 90/75/55/40/35 | front-left |
+| **Right 45°** | Smooth | 90/105/125/140/145 | front-right |
+| **Left ear** | Smooth | 80/55/25/10/5 | hard left, at the ear |
+| **Right ear** | Smooth | 100/125/155/170/175 | hard right, at the ear |
+| **Stage spread** | Zones | 90/60/120/40/140 | bands spread across a stage |
+| **ChatGPT map** | Zones | 25/60/120/160/180 | lows left, highs right (default) |
+
+At the default Level (−2.5 bit) the real L/R difference of the side positions is small — from about
++0.3 dB at 100 Hz up to +2.5 dB (45°) or +3 dB (ear) at 12 kHz; the rest of the effect is phase.
 
 Moving the points is **audible immediately** and can be automated. The plugin changes the
 phase of every band by at most 20° per processing block (about 43 ms), so every move — angle,
@@ -215,7 +228,7 @@ Tip for head shadow: Left or Right, 1.5–4 kHz, −0.5 bit.
 
 1. Width On, Level −2.5 bit, Delay 15 ms — this already works.
 2. If the bass drifts sideways: Side HP 150 or 300 Hz (Width) and Low cut (Panorama).
-3. For a more "open" picture: Panorama On, preset **±90 Air** or **ChatGPT map**, level −2.5
+3. For a more "open" picture: Panorama On, a preset from **Presets ▾** (e.g. **Front** or **Overhead**), level −2.5
    bit; the two parts add up.
 4. Bass to one side: Low ITD, **Phase** mode, e.g. −0.5 ms (left).
 5. If the picture really leans to one side (BALANCE ≠ 0): lower **Center** or set **Max tilt**
