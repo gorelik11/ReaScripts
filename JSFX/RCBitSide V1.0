@@ -749,6 +749,7 @@ function gui_set(n, v) (
   n == 4 ? ( slider4 = v; slider_automate(slider4); );
   n == 5 ? ( slider5 = v; slider_automate(slider5); );
   n == 6 ? ( slider6 = v; slider_automate(slider6); );
+  n == 7 ? ( slider7 = v; slider_automate(slider7); );
   n == 10 ? ( slider10 = v; slider_automate(slider10); );
   n == 11 ? ( slider11 = v; slider_automate(slider11); );
   n == 12 ? ( slider12 = v; slider_automate(slider12); );
@@ -1171,21 +1172,36 @@ sprintf(#gui_v, "%s%.2f dB", gui_sg(slider2), abs(slider2) * 6.0206);
 gui_txt(28, 132, 216, 12, #gui_v, 6);
 sprintf(#gui_v, "%.1f ms", slider3);
 gui_hs(3, 28, 146, 216, "Delay", 1, 40, 2, 15, 0);
-gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 192, 80, 22, "Polarity", 4);
-gui_seg(4, 0, 124, 192, 59, 22, "+");
-gui_seg(4, 1, 185, 192, 59, 22, "\xe2\x88\x92");
-gui_col(0.55, 0.60, 0.67); gui_txt(28, 224, 80, 22, "Side HP", 4);
-gui_seg(5, 0, 84, 224, 39, 22, "Off");
-gui_seg(5, 1, 125, 224, 39, 22, "150");
-gui_seg(5, 2, 166, 224, 39, 22, "300");
-gui_seg(5, 3, 207, 224, 37, 22, "500");
+// Taps 2: second tap at D * 1.584 (samples, capped like DMAX2 in the DSP), shown small
+gui_tap2_on = slider7 > 0.5;
+gui_tap2_d = min(floor(slider3 * srate / 1000 + 0.5), DMAX);
+gui_tap2_smp = min(floor(gui_tap2_d * 1.584 + 0.5), DMAX2);
+gui_tap2_ms = gui_tap2_smp * 1000 / srate;
+gui_tap2_on ? (
+  gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
+  sprintf(#gui_v, "2nd tap  + %.1f ms", gui_tap2_ms); gui_txt(28, 178, 216, 12, #gui_v, 6);
+);
+gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 196, 80, 22, "Taps", 4);
+gui_seg(7, 0, 124, 196, 59, 22, "1");
+gui_seg(7, 1, 185, 196, 59, 22, "2");
+gui_tp0_x = gui_tx(153); gui_tp1_x = gui_tx(214); gui_tp0_y = gui_tp1_y = gui_ty(207);
+gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 226, 80, 22, "Polarity", 4);
+gui_seg(4, 0, 124, 226, 59, 22, "+");
+gui_seg(4, 1, 185, 226, 59, 22, "\xe2\x88\x92");
+gui_col(0.55, 0.60, 0.67); gui_txt(28, 256, 80, 22, "Side HP", 4);
+gui_seg(5, 0, 84, 256, 39, 22, "Off");
+gui_seg(5, 1, 125, 256, 39, 22, "150");
+gui_seg(5, 2, 166, 256, 39, 22, "300");
+gui_seg(5, 3, 207, 256, 37, 22, "500");
 gui_al_w = gui_al; slider5 == 0 ? gui_al *= 0.55;
-gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 256, 80, 22, "HP type", 4);
-gui_seg(6, 0, 124, 256, 59, 22, "Causal");
-gui_seg(6, 1, 185, 256, 59, 22, "Linear");
+gfx_setfont(1); gui_col(0.55, 0.60, 0.67); gui_txt(28, 286, 80, 22, "HP type", 4);
+gui_seg(6, 0, 124, 286, 59, 22, "Causal");
+gui_seg(6, 1, 185, 286, 59, 22, "Linear");
 gui_al = gui_al_w;
 
 // ===== 3 Low ITD =====
+// drawn 30 units lower than its literal coordinates (room for Width Taps): shift origin + mouse
+gui_oy += 30 * gui_s; gui_my -= 30;
 gui_head(40, 28, 298, 216, "3   Low ITD");
 gui_cb40_x = gui_tx(36); gui_cb40_y = gui_ty(298 + 12);
 gui_ipd_on = slider43 == 1;
@@ -1226,6 +1242,8 @@ slider43 == 0 && slider41 != 0 ? (
 );
 gfx_setfont(3); gui_col(0.40, 0.45, 0.52);
 gui_txt(28, 512, 216, 14, "\xcf\x84 < 0 moves the lows left, \xcf\x84 > 0 right", 4);
+
+gui_oy -= 30 * gui_s; gui_my += 30;
 
 // ===== 2 Panorama =====
 gui_head(10, 280, 58, 380, "2   Panorama");

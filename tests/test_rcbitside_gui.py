@@ -713,3 +713,28 @@ def test_preset_apply_direct_and_dismiss():
 def test_old_preset_buttons_removed():
     src = PLUGIN.read_text(encoding="utf-8")
     assert "gui_gpt_x" not in src and "gui_air_x" not in src
+
+
+# ---- Width Taps (slider7): 1 or 2 taps; 2nd tap at D * 1.584
+
+@pytest.mark.parametrize("size", [(900, 740), (600, 400)])
+def test_width_taps_buttons_and_second_delay(size):
+    h = host(*size)
+    h.gfx_frame(-1, -1)
+    h.automations()
+    assert h.read_var("slider7") == 0 and var(h, "gui_tap2_on") == 0
+    h.click(var(h, "gui_tp1_x"), var(h, "gui_tp1_y"))
+    assert h.read_var("slider7") == 1 and 7 in h.automations()
+    h.gfx_frame(-1, -1)
+    assert var(h, "gui_tap2_on") == 1
+    # 15 ms @ 48 kHz: D = 720 samples -> 2nd tap floor(720 * 1.584 + 0.5) = 1140 -> 23.75 ms
+    assert var(h, "gui_tap2_smp") == 1140
+    assert abs(var(h, "gui_tap2_ms") - 23.75) < 1e-12
+    h.host_slider(3, 40)                                     # capped like DMAX2 in the DSP
+    h.gfx_frame(-1, -1)
+    assert var(h, "gui_tap2_smp") == min(round(1920 * 1.584), var(h, "DMAX2"))
+    h.click(var(h, "gui_tp0_x"), var(h, "gui_tp0_y"))
+    assert h.read_var("slider7") == 0
+    # the Low ITD section still sits below the Width rows
+    assert var(h, "gui_cb40_y") > var(h, "gui_tp0_y")
+    assert not [m for m in h._msgs if "error" in m.lower()]
