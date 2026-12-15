@@ -87,6 +87,7 @@ with inverted polarity on one side) — but only in the Side, so mono does not c
 | **Level (bit)** | Side level, −12 to 0 bit, step 0.05. Default −2.5. |
 | **Delay (ms)** | Delay of the copy, 1–40 ms, step 0.5. Default **15 ms** (chosen by ear). Above 192 kHz the maximum is about 32 ms. |
 | **Polarity** | + or −: swaps the sides of the image. |
+| **Taps** | **1** — one delayed copy (a regular comb in each channel). **2** — a second copy at Delay × 1.58 (e.g. 15 → 23.8 ms), mixed 0.6 / 0.4 at the same overall level: the comb becomes irregular and less tonal, the spread smoother (the idea of NULL Spread). Mono stays exact. |
 | **Side HP** | High-pass filter (removes the lows) on the Side only: Off, 150, 300, 500 Hz. It takes the bass out of the Side, i.e. "brings back the centre" — the bass stays mono, the width starts from the mid range up. |
 | **HP Type** | **Causal** — a classic Linkwitz-Riley filter, 24 dB/octave; **Linear** — a linear-phase filter (no phase shift), very steep. |
 

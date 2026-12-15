@@ -87,6 +87,7 @@ z odwróconą polaryzacją po jednej stronie) — ale tylko w Side, więc mono s
 | **Level (bit)** | Poziom Side, od −12 do 0 bitów, krok 0,05. Domyślnie −2,5. |
 | **Delay (ms)** | Opóźnienie kopii, 1–40 ms, krok 0,5. Domyślnie **15 ms** (wybrane na odsłuchu). Powyżej 192 kHz maksimum to ok. 32 ms. |
 | **Polarity** | + albo −: zamienia strony obrazu. |
+| **Taps** | **1** — jedna opóźniona kopia (w każdym kanale regularny filtr grzebieniowy). **2** — druga kopia na Delay × 1,58 (np. 15 → 23,8 ms), mieszane 0,6 / 0,4 przy tej samej głośności: grzebień staje się nieregularny i mniej „tonalny”, poszerzenie gładsze (pomysł z NULL Spread). Mono zostaje dokładne. |
 | **Side HP** | Filtr górnoprzepustowy (wycina dół) tylko na Side: Off, 150, 300, 500 Hz. Zabiera bas z Side, czyli „przywraca środek” — bas zostaje w mono, a szerokość jest od środka pasma w górę. |
 | **HP Type** | **Causal** — klasyczny filtr Linkwitz-Riley 24 dB/okt; **Linear** — filtr liniowofazowy (bez przesunięcia fazy), bardzo stromy. |
 
