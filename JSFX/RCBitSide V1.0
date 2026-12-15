@@ -15,6 +15,7 @@ slider3:15<1,40,0.5>-Width Delay (ms)
 slider4:0<0,1,1{+,-}>-Width Polarity
 slider5:0<0,3,1{Off,150 Hz,300 Hz,500 Hz}>-Width Side HP
 slider6:0<0,1,1{Causal,Linear}>-Width Side HP Type
+slider7:0<0,1,1{1,2}>-Width Taps
 slider10:0<0,1,1{Off,On}>-Panorama On
 slider11:-2.5<-12,0,0.05>-Panorama Level (bit)
 slider12:0<0,1,1{Zones,Smooth}>-Panorama Curve
@@ -76,6 +77,10 @@ RAMP = floor(0.005 * srate + 0.5);  // every ramp / crossfade: 5 ms linear
 // caps the delay at RING - 1 - LAT samples, ~32 ms at 384 kHz)
 DMAX = min(floor(0.04 * srate + 0.5), RING - 1 - LAT);
 ITD_DMAX = floor(0.7 * srate / 1000 + 0.5);
+// Width Taps 2 (owner 2026-12-15, after NULL Spread): a second tap at D * 1.584 (17.9/11.3),
+// weights 0.6 / 0.4 normalised to unit power, so the Width Level keeps its meaning.
+TAP_R = 1.584; TAP_W1 = 0.6 / sqrt(0.52); TAP_W2 = 0.4 / sqrt(0.52);
+DMAX2 = min(floor(DMAX * TAP_R + 0.5), RING - 1 - LAT);
 
 
 // ---- linear 5 ms ramp of a value: value(i) = from + (to - from) * i / RAMP, i = 1..RAMP,
@@ -125,20 +130,29 @@ hp500a.bq_hp(500); hp500b.bq_hp(500);
 
 function width_targets() (
   D_new = min(floor(slider3 * srate / 1000 + 0.5), DMAX);
-  w_var_new = slider5;               // TODO Task 3: Linear type reads the engine ring
+  w_var_new = slider5;
+  w_tp_new = slider7 ? 2 : 1;
   gw.ramp_set(slider1 ? (slider4 ? -1 : 1) * 2 ^ slider2 : 0);
 );
 // delay / variant crossfade state: old tap (D_old, w_var_old) -> new tap over RAMP samples
 function tap_update() (
-  (D_new != D || w_var_new != w_var) && xf_i >= RAMP ? (
-    D_old = D; w_var_old = w_var; D = D_new; w_var = w_var_new; xf_i = 0;
+  (D_new != D || w_var_new != w_var || w_tp_new != w_tp) && xf_i >= RAMP ? (
+    D_old = D; w_var_old = w_var; w_tp_old = w_tp;
+    D = D_new; w_var = w_var_new; w_tp = w_tp_new; xf_i = 0;
   );
 );
+// one Width read: variant v (0..3 causal rings, 4 = Linear from the engine), delay dd, taps tp
+function w_read(v, dd, tp) local(base, off) (
+  base = v == 4 ? OUT_BASE + 2 * SLOT : W_RING + v * SLOT;
+  off = wp - (v == 4 ? 2 * K : LAT);
+  tp == 2 ? TAP_W1 * base[(off - dd) & RMASK] + TAP_W2 * base[(off - min(floor(dd * TAP_R + 0.5), DMAX2)) & RMASK]
+          : base[(off - dd) & RMASK];
+);
 D = D_old = min(floor(slider3 * srate / 1000 + 0.5), DMAX);
-w_var = w_var_old = 0; xf_i = RAMP;
+w_var = w_var_old = 0; w_tp = w_tp_old = slider7 ? 2 : 1; xf_i = RAMP;
 width_targets();
 gw.ramp_jump(gw.target);
-D = D_old = D_new; w_var = w_var_old = w_var_new;
+D = D_old = D_new; w_var = w_var_old = w_var_new; w_tp = w_tp_old = w_tp_new;
 gp.ramp_jump(0); gi.ramp_jump(0);
 
 // NOTE: EEL2 names are case-insensitive: a local `k` IS the global `K`.
@@ -498,7 +512,7 @@ function boundary() local(f, c, m, lr) (
     c_want(c) ? (
       // valid once the oldest index it is read at was written while on: + max delay
       !c_on[c] ? ( c_on[c] = 1; c_fresh[c] = 1;
-                   c_vfrom[c] = cnt + K + (c == 2 ? DMAX : c >= 3 ? ITD_DMAX : 0); );
+                   c_vfrom[c] = cnt + K + (c == 2 ? DMAX2 : c >= 3 ? ITD_DMAX : 0); );
       m |= c <= 2; lr |= c >= 3;
     ) : ( c_on[c] = 0; c_vfrom[c] = 1000000000000000000; );
     c += 1;
@@ -601,11 +615,10 @@ hp_live ? (
 // variant 4 = Linear Side HP from the engine (its ring is indexed one block later: 2K)
 w_var_new = slider5 == 0 ? 0 : slider6 == 1 && cnt >= c_vfrom[2] ? 4 : cnt - hp_from >= 2 * LAT ? slider5 : 0;
 tap_update();
-s_w = (w_var == 4 ? OUT_BASE + 2 * SLOT : W_RING + w_var * SLOT)[(wp - (w_var == 4 ? 2 * K : LAT) - D) & RMASK];
+s_w = w_read(w_var, D, w_tp);
 xf_i < RAMP ? (
   xf_i += 1;
-  s_w = (w_var_old == 4 ? OUT_BASE + 2 * SLOT : W_RING + w_var_old * SLOT)[(wp - (w_var_old == 4 ? 2 * K : LAT) - D_old) & RMASK]
-        * (1 - xf_i / RAMP) + s_w * (xf_i / RAMP);
+  s_w = w_read(w_var_old, D_old, w_tp_old) * (1 - xf_i / RAMP) + s_w * (xf_i / RAMP);
 );
 g_w = gw.ramp_tick();
 s_w *= g_w;
