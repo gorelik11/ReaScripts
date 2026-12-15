@@ -46,6 +46,7 @@ slider64:0<-4,4,1>-Shelf Macro (bits)
 slider65:0<-100,100,0.1>-Shelf Micro (% bit)
 slider66:1<0,3,0.05>-Shelf Bit Ratio
 slider67:1<0,1,1{Off,On}>-Shelf Mirror
+slider68:0<0,1,1{Phase,L/R}>-GUI Plot View
 
 in_pin:Left
 in_pin:Right
@@ -1253,8 +1254,12 @@ gui_al = 1;
 gui_seg(12, 0, 540, 60, 58, 20, "Zones");
 gui_seg(12, 1, 600, 60, 60, 20, "Smooth");
 // plot view (GUI only): phase curve or the resulting L/R levels
-gui_btn(452, 60, 40, 20, "\xcf\x86(f)", gui_plv == 0) ? gui_plv = 0;
-gui_btn(494, 60, 40, 20, "L/R", gui_plv == 1) ? gui_plv = 1;
+// the plot view is kept in hidden slider68: REAPER re-runs @init on play start and clears
+// plain variables; a slider survives and is saved with the project.  sliderchange, not
+// slider_automate: a view setting writes no automation.
+gui_plv = slider68;
+gui_btn(452, 60, 40, 20, "\xcf\x86(f)", gui_plv == 0) ? ( gui_plv = slider68 = 0; sliderchange(slider68); );
+gui_btn(494, 60, 40, 20, "L/R", gui_plv == 1) ? ( gui_plv = slider68 = 1; sliderchange(slider68); );
 gui_plv0_x = gui_tx(472); gui_plv1_x = gui_tx(514); gui_plv0_y = gui_plv1_y = gui_ty(70);
 gui_al = gui_al_p;
 

@@ -365,6 +365,9 @@ def test_every_parameter_has_a_gui_writer():
             and l.split(":")[0][6:].isdigit()]
     assert 50 in nums
     for n in nums:
+        if n == 68:                                   # view setting: written without automation
+            assert "slider68 = 1; sliderchange(slider68)" in gfx
+            continue
         assert f"slider{n} = v; slider_automate(slider{n})" in gfx, n
 
 
@@ -532,7 +535,22 @@ def test_lr_view_toggle_is_gui_only():
     assert var(h, "gui_plv") == 1
     h.click(var(h, "gui_plv0_x"), var(h, "gui_plv0_y"))
     assert var(h, "gui_plv") == 0
-    assert h.automations() == set()
+    assert h.automations() == set()                  # a view setting, not automation
+
+
+def test_lr_view_survives_play_restart():
+    """Dima 2026-12-15: L/R view fell back to phi(f) on the next playback: REAPER re-runs
+    @init on play start and clears plain variables.  The view lives in hidden slider68."""
+    import ctypes
+    h = host()
+    h.gfx_frame(-1, -1)
+    h.click(var(h, "gui_plv1_x"), var(h, "gui_plv1_y"))
+    assert h.read_var("slider68") == 1
+    R_lib = h.__class__.__module__
+    import sys
+    sys.modules[R_lib]._L().ysfx_init(h._fx)          # what REAPER does on play start
+    h.gfx_frame(-1, -1)
+    assert var(h, "gui_plv") == 1
 
 
 def _lr_ref(freqs, angles, level, center, tilt, curve=0):
